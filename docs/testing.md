@@ -33,14 +33,25 @@ $env:COCOMIC_ADB_SERIAL = 'emulator-5568'
 npm --prefix signaling-server run test:android
 ```
 
-Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật lại và dừng mic. Bài test mic web kiểm tra phản hồi máy chủ và nút mở trang đo, sau đó chạy hai trình duyệt Chromium với nguồn mic giả lập để xác nhận cả hai mic kết nối và mixer Android nhận PCM. Android instrument, Node và Chromium chạy trên cùng máy tính. Nhật ký **WebRTC PCM reached AudioTrack** xuất hiện khi một phòng chỉ dùng mic web bắt đầu chuyển PCM có tín hiệu vào đầu ra đã chọn.
+Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật lại, khôi phục màn hình khi phiên chạy và dừng mic. Bài test mic web kiểm tra phản hồi máy chủ và nút mở trang đo, sau đó kết nối các mic giả lập Chromium với mixer Android. Máy chủ thử ngắt WebSocket của Android và một mic web. Bài test xác nhận mã phòng, danh sách mic và tín hiệu PCM sau khi kết nối lại. `test:android` còn kiểm tra Android báo lỗi với CA không tin cậy.
 
-Để lặp lại bài test với mic tích hợp và hai mic web cùng hoạt động trong 60 giây, dùng các biến sau rồi chạy lại `test:android`.
+Máy ảo chạy qua mạng NAT. Bài test Chromium dùng ICE theo địa chỉ IP trực tiếp để hoạt động trong môi trường này. Cần thử mDNS, Safari và kết nối lại khi đổi Wi‑Fi trên điện thoại thật.
+
+Để lặp lại bài test với mic tích hợp và bốn mic web cùng hoạt động trong 60 giây, dùng các biến sau rồi chạy lại `test:android`. Mặc định bài test dùng hai mic web.
 
 ```powershell
 $env:COCOMIC_INCLUDE_HOST = '1'
+$env:COCOMIC_WEB_MICS = '4'
 $env:COCOMIC_HOLD_SECONDS = '60'
 npm --prefix signaling-server run test:android
+```
+
+Để kiểm tra tạo phòng bằng HTTPS/WSS với CA đã cài trên máy ảo, có thể chạy test `createsRoomOverTrustedHttps` trực tiếp. Ví dụ sau dùng máy chủ LAN chạy tại `https://127.0.0.1:18443` trên máy tính, chuyển tiếp cổng bằng ADB và APK debug trên máy ảo đã tin cậy CA của máy chủ.
+
+```powershell
+adb -s emulator-5568 reverse tcp:18443 tcp:18443
+adb -s emulator-5568 shell am instrument -w -r -e class 'com.kaius.cocomic.CocoMicSmokeTest#createsRoomOverTrustedHttps' -e cocomicTrusted 'https://127.0.0.1:18443' com.kaius.cocomic.test/androidx.test.runner.AndroidJUnitRunner
+adb -s emulator-5568 reverse --remove tcp:18443
 ```
 
 ## Kiểm tra trên điện thoại thật

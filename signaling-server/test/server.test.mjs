@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { fixture } from './helpers.mjs';
 
 test('serves the mic page, credit, and a local health check', { timeout: 5_000 }, async (t) => {
@@ -43,11 +44,40 @@ test('mic departure releases a room slot', { timeout: 5_000 }, async (t) => {
   const mic = await connect();
   mic.send({ type: 'join', room, name: 'One' });
   const { peer } = await host.next('mic.pending');
+  const closed = once(mic.socket, 'close');
   mic.send({ type: 'mic.leave' });
   assert.equal((await host.next('mic.left')).peer, peer);
+  assert.equal((await closed)[0], 1000);
   const replacement = await connect();
   replacement.send({ type: 'join', room, name: 'Two' });
   assert.equal((await host.next('mic.pending')).name, 'Two');
+});
+
+test('a room closes when its host does not resume before the grace period', { timeout: 5_000 }, async (t) => {
+  const { connect } = await fixture(t, { reconnectMs: 100 });
+  const host = await connect();
+  host.send({ type: 'create' });
+  const identity = await host.next('room.created');
+  const mic = await connect();
+  mic.send({ type: 'join', room: identity.room, name: 'Mic' });
+  await mic.next('room.waiting');
+  host.socket.close();
+  await mic.next('room.closed');
+
+  const late = await connect();
+  late.send({ type: 'room.resume', room: identity.room, resume: identity.resume });
+  assert.equal((await late.next('error')).code, 'room_missing');
+});
+
+test('an expired room terminates both the host and microphones', { timeout: 5_000 }, async (t) => {
+  const { connect } = await fixture(t, { roomLifetimeMs: 400, reconnectMs: 100 });
+  const host = await connect();
+  host.send({ type: 'create' });
+  const { room } = await host.next('room.created');
+  const mic = await connect();
+  mic.send({ type: 'join', room, name: 'Mic' });
+  await mic.next('room.waiting');
+  await Promise.all([host.next('room.closed'), mic.next('room.closed')]);
 });
 
 test('host and mic can resume the same admitted session with separate credentials', { timeout: 5_000 }, async (t) => {

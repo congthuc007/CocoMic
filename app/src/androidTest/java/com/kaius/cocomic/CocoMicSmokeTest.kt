@@ -38,6 +38,9 @@ class CocoMicSmokeTest {
         ui.waitUntil(15_000) {
             MicService.current.value.session == Session.RUNNING && MicService.current.value.diagnostics.routeReady
         }
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Tắt mic").performScrollTo().assertIsDisplayed()
+        assertEquals(Session.RUNNING, MicService.current.value.session)
         ui.onNodeWithText("Tắt tiếng").performClick()
         ui.waitUntil(5_000) { MicService.current.value.muted }
         ui.onNodeWithText("Bỏ tắt tiếng").performClick()
@@ -50,6 +53,7 @@ class CocoMicSmokeTest {
         assumeTrue("Use the Node browser harness for the wireless smoke test", !endpoint.isNullOrBlank())
         val includeHost = InstrumentationRegistry.getArguments().getString("cocomicIncludeHost") == "true"
         val hold = InstrumentationRegistry.getArguments().getString("cocomicHoldSeconds")?.toIntOrNull()?.coerceIn(0, 300) ?: 0
+        val micCount = InstrumentationRegistry.getArguments().getString("cocomicMicCount")?.toIntOrNull()?.coerceIn(1, 4) ?: 2
         ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(requireNotNull(endpoint))
         ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
         ui.waitUntil(10_000) {
@@ -62,7 +66,7 @@ class CocoMicSmokeTest {
         val link = requireNotNull(MicService.current.value.room?.joinUrl)
         InstrumentationRegistry.getInstrumentation().sendStatus(20, Bundle().apply { putString("cocomicRoomUrl", link) })
 
-        repeat(2) { admitted ->
+        repeat(micCount) { admitted ->
             ui.waitUntil(20_000) {
                 val mics = MicService.current.value.room?.mics.orEmpty()
                 mics.any { it.connection == MicConnection.PENDING } &&
@@ -70,19 +74,58 @@ class CocoMicSmokeTest {
             }
             ui.onAllNodesWithText("Chấp nhận")[0].performScrollTo().performClick()
         }
-        ui.waitUntil(25_000) { wirelessAudioReady() && MicService.current.value.diagnostics.inputPeak > 0.003f }
+        ui.waitUntil(25_000) { wirelessAudioReady(micCount) && MicService.current.value.diagnostics.inputPeak > 0.003f }
         assertEquals(includeHost, MicService.current.value.diagnostics.hasLocalInput)
+        verifySignalingRecovery(link, micCount)
+        ui.activityRule.scenario.recreate()
+        ui.waitUntil(5_000) { wirelessAudioReady(micCount) && MicService.current.value.room?.joinUrl == link }
         var audibleAt = SystemClock.elapsedRealtime()
         repeat(hold * 5) {
             SystemClock.sleep(200)
             val info = MicService.current.value.diagnostics
-            assertTrue("Both web mics and the selected output should stay active", wirelessAudioReady())
+            assertTrue("All web mics and the selected output should stay active", wirelessAudioReady(micCount))
             assertEquals(includeHost, info.hasLocalInput)
             val now = SystemClock.elapsedRealtime()
             if (info.inputPeak > 0.003f) audibleAt = now
             assertTrue("There should be a measurable PCM signal at least every five seconds", now - audibleAt < 5_000)
         }
         stop("Đóng phòng")
+    }
+
+    @Test fun rejectsUntrustedServer() {
+        val endpoint = InstrumentationRegistry.getArguments().getString("cocomicUntrusted")
+        assumeTrue("Use the Node harness for the certificate test", !endpoint.isNullOrBlank())
+        ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(requireNotNull(endpoint))
+        ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText(RoomServerCheck.TLS.message).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(Session.IDLE, MicService.current.value.session)
+    }
+
+    @Test fun createsRoomOverTrustedHttps() {
+        val endpoint = InstrumentationRegistry.getArguments().getString("cocomicTrusted")
+        assumeTrue("Set a trusted HTTPS origin on the test emulator", !endpoint.isNullOrBlank())
+        val address = requireNotNull(endpoint)
+        assertEquals("https", Uri.parse(address).scheme)
+        ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(address)
+        ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
+        ui.waitUntil(10_000) { ui.onAllNodesWithText(RoomServerCheck.READY.message).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithText("Tạo phòng").performScrollTo().performClick()
+        ui.waitUntil(15_000) { MicService.current.value.room?.joinUrl?.startsWith("${address.trimEnd('/')}/#room=") == true }
+        stop("Đóng phòng")
+    }
+
+    private fun verifySignalingRecovery(joinUrl: String, micCount: Int) {
+        val peers = MicService.current.value.room?.mics?.map { it.id }?.toSet()
+        InstrumentationRegistry.getInstrumentation().sendStatus(21, Bundle().apply { putString("cocomicDropSignaling", "1") })
+        ui.waitUntil(8_000) { MicService.current.value.room?.reconnecting == true }
+        assertTrue("The current audio routes should survive a signaling outage", wirelessAudioReady(micCount))
+        ui.waitUntil(15_000) {
+            val current = MicService.current.value
+            current.room?.reconnecting == false && current.diagnostics.inputPeak > 0.003f && wirelessAudioReady(micCount)
+        }
+        val resumed = MicService.current.value.room
+        assertEquals(joinUrl, resumed?.joinUrl)
+        assertEquals(peers, resumed?.mics?.map { it.id }?.toSet())
     }
 
     private fun verifyMeasurementLink(endpoint: String) {
@@ -100,9 +143,9 @@ class CocoMicSmokeTest {
         } finally { instrument.removeMonitor(monitor) }
     }
 
-    private fun wirelessAudioReady(): Boolean {
+    private fun wirelessAudioReady(micCount: Int): Boolean {
         val state = MicService.current.value
-        return state.diagnostics.routeReady && state.room?.mics?.count { it.active && it.connection == MicConnection.CONNECTED } == 2
+        return state.diagnostics.routeReady && state.room?.mics?.count { it.active && it.connection == MicConnection.CONNECTED } == micCount
     }
 
     private fun stop(label: String) {

@@ -7,7 +7,7 @@ export async function fixture(t, options) {
   const listening = once(app.server, 'listening');
   app.server.listen(0, '127.0.0.1');
   await listening;
-  const origin = `http://127.0.0.1:${app.server.address().port}`;
+  const origin = `${options?.tls ? 'https' : 'http'}://127.0.0.1:${app.server.address().port}`;
   t.after(() => app.close());
   async function connect() {
     const socket = new WebSocket(origin.replace('http', 'ws') + '/ws');
@@ -26,5 +26,5 @@ export async function fixture(t, options) {
       return new Promise((resolve) => waiting.push({ type, resolve }));
     } };
   }
-  return { origin, connect };
+  return { origin, connect, server: app.server };
 }

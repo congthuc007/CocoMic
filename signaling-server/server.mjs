@@ -146,9 +146,13 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
         return send(room.host, { type: 'mic.pending', peer: member.id, name: member.name });
       }
 
-      if ((member ? member.ws : room.host) !== ws) return;
+      if (rooms.get(room.id) !== room || (member ? member.ws !== ws || room.mics.get(member.id) !== member : room.host !== ws)) return;
+      if (room.expires <= now) return closeRoom(room);
       if (!member && msg.type === 'room.close') return closeRoom(room);
-      if (member && msg.type === 'mic.leave') return removeMic(room, member);
+      if (member && msg.type === 'mic.leave') {
+        removeMic(room, member);
+        return ws.close(1000, 'left');
+      }
       const peer = member ?? room.mics.get(msg.peer);
       if (!peer) return fail(ws, 'peer_missing');
       if (!member && msg.type === 'mic.admit') {

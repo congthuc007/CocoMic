@@ -53,6 +53,7 @@ internal data class WirelessRoom(
     val joinUrl: String? = null,
     val mics: List<WirelessMic> = emptyList(),
     val message: String? = null,
+    val reconnecting: Boolean = false,
 )
 
 internal class RtcRoom(
@@ -70,6 +71,7 @@ internal class RtcRoom(
     private var roomId: String? = null
     private var resume: String? = null
     private var retries = 0
+    private var reconnecting = false
 
     fun start() = submit {
         try {
@@ -173,6 +175,7 @@ internal class RtcRoom(
             }
             "room.resumed" -> {
                 retries = 0
+                reconnecting = false
                 val peers = msg.getJSONArray("mics")
                 val ids = (0 until peers.length()).map { peers.getJSONObject(it).getString("peer") }.toSet()
                 for (missing in members.keys - ids) remove(missing)
@@ -361,12 +364,14 @@ internal class RtcRoom(
             failRoom("Mất kết nối máy chủ. Kiểm tra địa chỉ HTTPS và mạng.")
             return
         }
-        snapshot("Đang kết nối lại máy chủ…")
+        reconnecting = true
+        snapshot()
         val delay = 1L shl retries++
         worker.schedule({ if (!closed.get() && socket == null) connect() }, delay, TimeUnit.SECONDS)
     }
 
     private fun failRoom(message: String) {
+        reconnecting = false
         joinUrl = null
         clearMembers()
         val failed = socket
@@ -375,7 +380,10 @@ internal class RtcRoom(
         snapshot(message)
     }
 
-    private fun snapshot(message: String? = null) = publish(WirelessRoom(joinUrl, members.values.map { it.info }, message))
+    private fun snapshot(message: String? = null) {
+        val status = message ?: if (reconnecting) "Đang kết nối lại máy chủ…" else null
+        publish(WirelessRoom(joinUrl, members.values.map { it.info }, status, reconnecting))
+    }
 
     private fun send(type: String, peer: String? = null, vararg fields: Pair<String, Any?>): Boolean {
         val payload = JSONObject().put("type", type)
