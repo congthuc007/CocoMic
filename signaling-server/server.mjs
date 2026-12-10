@@ -9,6 +9,10 @@ const assets = new Map([
   ['/', ['index.html', 'text/html; charset=utf-8']],
   ['/mic.js', ['mic.js', 'text/javascript; charset=utf-8']],
   ['/mic.css', ['mic.css', 'text/css; charset=utf-8']],
+  ['/latency', ['latency.html', 'text/html; charset=utf-8']],
+  ['/latency.css', ['latency.css', 'text/css; charset=utf-8']],
+  ['/latency.mjs', ['latency.mjs', 'text/javascript; charset=utf-8']],
+  ['/latency-analysis.mjs', ['latency-analysis.mjs', 'text/javascript; charset=utf-8']],
 ]);
 const token = () => randomBytes(12).toString('base64url');
 
@@ -16,8 +20,10 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
   const rooms = new Map();
   const handle = async (request, response) => {
     const path = request.url.split('?')[0];
-    response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss: ws:; base-uri 'none'; frame-ancestors 'none'");
-    response.setHeader('Permissions-Policy', 'microphone=(self), camera=()');
+    const localAnalysis = path === '/latency';
+    const connections = localAnalysis ? "connect-src 'none'; form-action 'none'" : "connect-src 'self' wss: ws:";
+    response.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'self'; style-src 'self'; ${connections}; base-uri 'none'; frame-ancestors 'none'`);
+    response.setHeader('Permissions-Policy', localAnalysis ? 'microphone=(), camera=()' : 'microphone=(self), camera=()');
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     response.setHeader('Cache-Control', 'no-store');

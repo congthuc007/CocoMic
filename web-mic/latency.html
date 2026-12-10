@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CocoMic · Đo độ trễ</title>
+  <link rel="stylesheet" href="/mic.css">
+  <link rel="stylesheet" href="/latency.css">
+  <script src="/latency.mjs" type="module"></script>
+</head>
+<body>
+  <main>
+    <nav><a href="/">← Mic CocoMic</a></nav>
+    <h1>Đo độ trễ</h1>
+    <p>Tạm dừng YouTube, chọn hiệu ứng <strong>Gốc</strong> và dùng một máy ghi âm khác. Đặt máy ghi cách điểm gõ và loa gần bằng nhau. Gõ ít nhất 5 lần gần mic, mỗi lần cách nhau 2 giây.</p>
+    <form id="measure">
+      <label for="recording">Bản ghi âm thanh</label>
+      <input id="recording" type="file" accept="audio/*,.wav,.m4a" required aria-describedby="local-note">
+      <small id="local-note">Tối đa 90 giây và 24 MiB. Tệp chỉ được xử lý trong trình duyệt.</small>
+      <details>
+        <summary>Khoảng tìm độ trễ</summary>
+        <div class="range">
+          <label>Nhỏ nhất (ms)<input id="min" type="number" min="5" max="1490" value="20" required></label>
+          <label>Lớn nhất (ms)<input id="max" type="number" min="15" max="1500" value="650" required></label>
+        </div>
+      </details>
+      <button id="run">Phân tích bản ghi</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="results" hidden aria-labelledby="result-title">
+      <h2 id="result-title">Kết quả ước tính</h2>
+      <p id="summary" aria-live="polite"></p>
+      <figure>
+        <canvas id="waveform" width="800" height="170" role="img" aria-label="Biên độ âm thanh theo thời gian"></canvas>
+        <figcaption id="chart-label">Toàn bản ghi</figcaption>
+      </figure>
+      <button id="overview" type="button" hidden>Toàn bản ghi</button>
+      <p>Bấm xem từng lần để kiểm tra hai xung. Bỏ chọn cặp nghi là tiếng dội phòng hoặc tiếng động khác.</p>
+      <table>
+        <thead><tr><th scope="col">Lần</th><th scope="col">Gõ</th><th scope="col">Loa</th><th scope="col">Độ trễ</th><th scope="col">Tính</th></tr></thead>
+        <tbody id="trials"></tbody>
+      </table>
+    </section>
+    <footer>Tác giả · Nguyễn Công Thức</footer>
+  </main>
+</body>
+</html>

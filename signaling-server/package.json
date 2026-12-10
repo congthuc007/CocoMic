@@ -9,6 +9,7 @@
     "start:lan": "node lan.mjs",
     "test": "node --test test/server.test.mjs",
     "test:lan": "node --test test/lan.test.mjs",
+    "test:latency": "node --test test/latency.test.mjs test/latency-browser.test.mjs",
     "test:browser": "node --test test/browser.test.mjs",
     "test:webkit": "node --test test/webkit.test.mjs",
     "test:android": "node --test test/android.test.mjs"

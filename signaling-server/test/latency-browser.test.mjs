@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { fixture } from './helpers.mjs';
+import { delays, recording, wav } from './latency-fixtures.mjs';
+
+test('browser analyzes a real WAV locally and updates the median when trials are excluded', { timeout: 15_000 }, async (t) => {
+  const { origin } = await fixture(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const uploads = [];
+  page.on('request', (request) => { if (request.method() !== 'GET' || request.postData()) uploads.push(request.url()); });
+  const response = await page.goto(`${origin}/latency`);
+  assert.equal(response.headers()['permissions-policy'], 'microphone=(), camera=()');
+  assert.match(response.headers()['content-security-policy'], /connect-src 'none'; form-action 'none'/);
+  for (const [name, buffer] of [['invalid.wav', Buffer.from('invalid')], ['trials.wav', wav(recording(delays))]]) {
+    await page.getByLabel('Bản ghi âm thanh').setInputFiles({ name, mimeType: 'audio/wav', buffer });
+    await page.getByRole('button', { name: 'Phân tích bản ghi' }).click();
+    if (name === 'invalid.wav') await page.getByRole('status').getByText('Không giải mã được tệp này.', { exact: false }).waitFor();
+  }
+  await page.getByText('Trung vị 84 ms · Khoảng 82 ms đến 87 ms · 5 lần gõ').waitFor();
+  await page.getByRole('button', { name: 'Xem lần 2' }).click();
+  await page.getByText('Lần 2 · 84 ms', { exact: false }).waitFor();
+  await page.getByRole('checkbox', { name: 'Tính lần 2' }).uncheck();
+  await page.getByText('Có 4 cặp được chọn. Cần ít nhất 5 cặp để báo trung vị.').waitFor();
+  await page.getByRole('checkbox', { name: 'Tính lần 2' }).check();
+  await page.getByText('Trung vị 84 ms', { exact: false }).waitFor();
+  assert.deepEqual(uploads, []);
+});

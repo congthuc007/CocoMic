@@ -9,6 +9,7 @@ Chạy các lệnh sau ở thư mục dự án trên Windows. Trên macOS hoặc
 npm --prefix signaling-server ci
 npm --prefix signaling-server test
 npm --prefix signaling-server run test:lan
+npm --prefix signaling-server run test:latency
 npx --prefix signaling-server playwright install chromium webkit
 npm --prefix signaling-server run test:browser
 npm --prefix signaling-server run test:webkit
@@ -17,6 +18,8 @@ npm --prefix signaling-server run test:webkit
 Unit test Android kiểm tra ước tính độ trễ, bộ trộn PCM, an toàn khi đổi đường ra, vị trí nút nổi và DSP. Các bài test Node kiểm tra duyệt mic, giới hạn phòng, ngắt riêng một mic, kết nối lại, chứng chỉ LAN và đường truyền RTP của Chromium. `test:lan` dùng OpenSSL để tạo CA tạm, kiểm tra HTTPS và WSS xác thực được với CA đó, rồi dọn chứng chỉ thử.
 
 `test:webkit` kiểm tra trang mic, chữ ký và thông báo tương thích trên WebKit desktop. Phần thu mic Safari cần kiểm tra trực tiếp trên iPhone.
+
+`test:latency` kiểm tra bản ghi WAV với độ trễ đã biết, bỏ qua cặp xung mơ hồ, cập nhật trung vị khi người dùng bỏ chọn và chính sách chặn gửi bản ghi từ trang đo.
 
 ### Kiểm tra đầu-cuối trên máy ảo Android
 

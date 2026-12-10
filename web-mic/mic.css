@@ -7,3 +7,4 @@ button, input { font: inherit; padding: .7rem .9rem; border-radius: .55rem; bord
 button { color: #192000; background: #bcff00; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 footer { margin-top: 2.5rem; color: #d1b9cb; font-size: .875rem; }
+footer a { color: #bcff00; }

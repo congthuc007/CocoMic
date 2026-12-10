@@ -95,6 +95,8 @@ Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường â
 
 **Đo âm học.** Tạm dừng nhạc. Dùng điện thoại thứ hai hoặc máy ghi âm để thu cả tiếng gõ trực tiếp và tiếng gõ phát lại từ loa. Đặt mic của máy ghi cách vị trí gõ và loa gần bằng nhau. Gõ nhẹ gần mic Android và tránh chạm thân máy. Trên dạng sóng, lấy chênh lệch giữa thời điểm bắt đầu hai xung. Đo ít nhất năm lần cho mỗi đầu ra rồi lấy trung vị. Ghi riêng lần đo bị hú hoặc khó tách hai xung.
 
+Để tính nhanh, mở **Đo độ trễ từ bản ghi** trên trang web CocoMic hoặc thêm `/latency` vào địa chỉ máy chủ. Tệp âm thanh được giải mã và phân tích trong trình duyệt. Chỉ bật mic cần thử, chọn **Gốc**, rồi gõ cách nhau khoảng hai giây. Kiểm tra từng cặp xung trên biểu đồ và bỏ chọn các cặp nghi là tiếng dội phòng. Có thể ghi đối chứng khi tắt tiếng CocoMic để nhận ra tiếng dội có sẵn trong phòng.
+
 | Đầu ra | YouTube và giọng | Trung vị Android | Trung vị âm học | Hú hoặc gián đoạn |
 | --- | --- | --- | --- | --- |
 | Loa máy | Chờ thử | — | — | — |
