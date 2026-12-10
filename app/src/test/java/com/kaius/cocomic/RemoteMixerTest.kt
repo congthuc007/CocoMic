@@ -59,6 +59,9 @@ class RemoteMixerTest {
         assertNull(signalingOrigin("http://example.com"))
         assertNull(signalingOrigin("https://secret@example.com"))
         assertNull(signalingOrigin("https://example.com/not-an-origin"))
+        assertNull(signalingOrigin("http://127.0.0.1:8080"))
+        assertNotNull(signalingOrigin("http://127.0.0.1:8080", allowLoopback = true))
+        assertNull(signalingOrigin("http://192.168.1.10:8080", allowLoopback = true))
     }
 
     private fun buffer(vararg values: Short): ByteBuffer = ByteBuffer.allocate(values.size * 2)

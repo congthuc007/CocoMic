@@ -38,6 +38,8 @@ internal data class MicState(
     val effects: VoiceEffects = VoiceEffects(),
 ) {
     val muted: Boolean get() = muteReason != MuteReason.NONE
+    val waitingForWebMic: Boolean get() = room != null && !diagnostics.hasLocalInput &&
+        room.mics.none { it.active && !it.muted && it.gain > 0 && it.connection == MicConnection.CONNECTED }
 }
 
 class MicService : Service() {
@@ -98,7 +100,7 @@ class MicService : Service() {
     private fun begin(intent: Intent) {
         val output = Output.entries.firstOrNull { it.name == intent.getStringExtra(ROUTE) } ?: Output.SPEAKER
         val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
-        val origin = intent.getStringExtra(ORIGIN)?.let(::signalingOrigin)
+        val origin = intent.getStringExtra(ORIGIN)?.let(::appSignalingOrigin)
         val remote = if (origin != null) RemoteMixer() else null
         val captureLocal = remote == null || intent.getBooleanExtra(LOCAL_IN_ROOM, false)
         val starting = MicState(session = Session.STARTING, output = output, gain = gain,
@@ -153,7 +155,7 @@ class MicService : Service() {
         overlay?.render(updated)
         if (previous.session == updated.session && previous.muteReason == updated.muteReason &&
             (previous.gain == 0) == (updated.gain == 0) && previous.diagnostics.routeReady == updated.diagnostics.routeReady &&
-            previous.diagnostics.output == updated.diagnostics.output) return
+            previous.diagnostics.output == updated.diagnostics.output && previous.waitingForWebMic == updated.waitingForWebMic) return
         showNotification(updated)
     }
 
@@ -260,6 +262,7 @@ class MicService : Service() {
             state.muteReason == MuteReason.ROUTE_CHANGED -> "Đầu ra đã sẵn sàng. Bỏ tắt tiếng để hát."
             !state.diagnostics.routeReady -> "Đang chờ ${state.output?.label ?: "đầu ra media"}."
             state.muted || state.gain == 0 -> "Mic đang tắt tiếng."
+            state.waitingForWebMic -> "Đang chờ mic web phát."
             else -> "Đang phát qua ${state.diagnostics.output ?: "đầu ra media"}."
         }
         val builder = Notification.Builder(this, CHANNEL)

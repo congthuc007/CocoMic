@@ -30,6 +30,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -81,6 +82,11 @@ private fun MicControls(mic: WirelessMic, admit: (String) -> Unit, kick: (String
         MicConnection.LOST -> "Mất đường truyền"
     }
     Text("${mic.name} · $status", style = MaterialTheme.typography.titleSmall)
+    if (mic.rttMs != null || mic.lossPercent != null) {
+        val rtt = mic.rttMs?.let { "$it ms" } ?: "—"
+        val loss = mic.lossPercent?.let { String.format(Locale.getDefault(), "%.1f%%", it) } ?: "—"
+        Text("RTT $rtt · Mất gói $loss", style = MaterialTheme.typography.bodySmall)
+    }
     if (!pending) {
         var level by remember(mic.gain) { mutableIntStateOf(mic.gain) }
         Text("Mức giọng $level%")

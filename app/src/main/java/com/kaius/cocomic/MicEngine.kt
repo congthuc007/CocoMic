@@ -12,6 +12,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.util.Log
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -30,6 +31,7 @@ internal data class Diagnostics(
     val input: String? = null,
     val output: String? = null,
     val routeReady: Boolean = false,
+    val hasLocalInput: Boolean = false,
     val inputPeak: Float = 0f,
     val underruns: Int = 0,
     val latency: LatencyStats? = null,
@@ -129,6 +131,7 @@ internal class MicEngine(
         var peak = 0f
         var latency: LatencyStats? = null
         var previouslyAudible = false
+        var loggedRemotePlayback = false
         while (running.get()) {
             if (mic != null && !fill(mic, buffer)) return
             val inputDevice = mic?.routedDevice
@@ -166,6 +169,10 @@ internal class MicEngine(
             }
             previouslyAudible = allowed && volume > 0f
             if (!write(speaker, buffer)) return
+            if (remote != null && mic == null && !loggedRemotePlayback && volume > 0f && peak > 0.003f) {
+                loggedRemotePlayback = true
+                Log.i("CocoMic", "WebRTC PCM reached AudioTrack on the selected media route")
+            }
 
             if (mic != null && localReady && routeReady && now - stableSince >= 1_000 && now >= nextSample) {
                 val previousFrame = lastOutputFrame
@@ -191,6 +198,7 @@ internal class MicEngine(
                     },
                     output = outputDevice?.let { if (Output.SPEAKER.matches(it)) "Loa máy" else it.productName.toString() },
                     routeReady = routeReady,
+                    hasLocalInput = localReady,
                     inputPeak = peak,
                     underruns = speaker.underrunCount,
                     latency = latency,

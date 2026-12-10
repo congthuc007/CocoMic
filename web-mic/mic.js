@@ -5,6 +5,9 @@ const microphone = byId('microphone');
 const leave = byId('leave');
 const status = byId('status');
 const hint = byId('hint');
+const metrics = byId('metrics');
+const quality = byId('quality');
+const level = byId('level');
 const room = new URLSearchParams(location.hash.slice(1)).get('room');
 let session;
 
@@ -18,6 +21,7 @@ const send = (current, data) => {
 function closeMedia(current) {
   current.peer?.close();
   clearTimeout(current.iceRestart);
+  clearInterval(current.statsTimer);
   current.peer = null;
   current.stream?.getTracks().forEach((track) => track.stop());
   current.stream = null;
@@ -26,6 +30,8 @@ function closeMedia(current) {
   current.wake = null;
   microphone.textContent = 'Bật mic';
   hint.hidden = true;
+  metrics.hidden = true;
+  level.hidden = true;
 }
 
 function end(current, text) {
@@ -48,6 +54,25 @@ async function wake(current) {
     current.wake = lock;
     lock.addEventListener('release', () => { if (current.wake === lock) current.wake = null; });
   } catch { /* The browser can deny a screen wake lock. */ }
+}
+
+async function refreshStats(current) {
+  if (session !== current || !current.stream || current.peer?.connectionState !== 'connected') return;
+  const report = await current.peer.getStats().catch(() => null);
+  if (!report || session !== current || !current.stream) return;
+  const values = [...report.values()];
+  const transport = values.find(({ type }) => type === 'transport');
+  const pair = report.get(transport?.selectedCandidatePairId) ?? values.find((entry) =>
+    entry.type === 'candidate-pair' && entry.nominated && entry.state === 'succeeded');
+  const inbound = values.find((entry) => entry.type === 'remote-inbound-rtp' && entry.kind === 'audio');
+  const source = values.find((entry) => entry.type === 'media-source' && entry.kind === 'audio');
+  const roundTrip = inbound?.roundTripTime ?? pair?.currentRoundTripTime;
+  const rtt = Number.isFinite(roundTrip) ? `${Math.round(roundTrip * 1_000)} ms` : '—';
+  const loss = Number.isFinite(inbound?.fractionLost) ? `${(inbound.fractionLost * 100).toFixed(1)}%` : '—';
+  quality.textContent = `RTT ${rtt} · Mất gói ${loss}`;
+  level.hidden = !Number.isFinite(source?.audioLevel);
+  if (!level.hidden) level.value = source.audioLevel;
+  metrics.hidden = false;
 }
 
 async function onSignal(current, event) {
@@ -177,6 +202,8 @@ microphone.addEventListener('click', async () => {
     current.wake = null;
     microphone.textContent = 'Bật mic';
     hint.hidden = true;
+    metrics.hidden = true;
+    clearInterval(current.statsTimer);
     send(current, { type: 'mic.status', active: false });
     message('Mic đang tắt.');
     return;
@@ -226,6 +253,8 @@ microphone.addEventListener('click', async () => {
       current.wake = null;
       microphone.textContent = 'Bật mic';
       hint.hidden = true;
+      metrics.hidden = true;
+      clearInterval(current.statsTimer);
       send(current, { type: 'mic.status', active: false });
       message('Mic đã dừng. Nhấn Bật mic để thử lại.');
     });
@@ -233,6 +262,7 @@ microphone.addEventListener('click', async () => {
     microphone.textContent = 'Tắt mic';
     hint.hidden = false;
     message(resuming ? 'Mic đang phát.' : 'Đang mở đường truyền mic…');
+    current.statsTimer = setInterval(() => void refreshStats(current), 2_000);
     void wake(current);
   } catch {
     if (session === current) {

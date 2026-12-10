@@ -2,6 +2,8 @@
 
 CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mic tích hợp hoặc nhận mic từ tối đa bốn điện thoại mở Safari hoặc Chrome. Người hát vào phòng bằng QR, còn máy chính chỉnh từng mic và phát giọng qua cùng đầu ra media với YouTube. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
+**Bản thử hiện tại `0.2.0`.** Xem [kịch bản kiểm thử](docs/testing.md) để chạy test tự động hoặc thử APK trên điện thoại.
+
 ## Dùng trên Android
 
 Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để dùng nút **Mở YouTube**. Để thử Bluetooth, ghép loa và chọn loa làm đầu ra media trong Android.
@@ -117,6 +119,7 @@ Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu kh
 3. **Phase 3.** Tối đa bốn mic, mã QR, điều khiển từng kênh và khôi phục phiên.
 4. **Phase 4.** Bảng điều khiển nổi để dùng khi YouTube ở màn hình trước.
 5. **Phase 5.** Hiệu ứng giọng hát và giới hạn đỉnh.
+6. **Phase 6.** Kiểm tra debug và release, kiểm tra đầu-cuối bằng Chromium với máy ảo Android, ghi quy trình xác nhận trên thiết bị thật.
 
 Xem [hồ sơ thiết kế kỹ thuật](Pocket_Karaoke.pdf) để đọc kiến trúc đầy đủ và tiêu chí nghiệm thu. Tài liệu dùng tên **Pocket Karaoke** trong giai đoạn thiết kế.
 

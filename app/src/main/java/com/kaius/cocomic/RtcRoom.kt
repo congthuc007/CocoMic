@@ -19,6 +19,7 @@ import org.webrtc.MediaStream
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpTransceiver
+import org.webrtc.RTCStatsReport
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -26,10 +27,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal fun signalingOrigin(raw: String): HttpUrl? = raw.trim().toHttpUrlOrNull()?.takeIf {
-    it.isHttps && it.encodedPath == "/" && it.query == null && it.fragment == null &&
+internal fun signalingOrigin(raw: String, allowLoopback: Boolean = false): HttpUrl? = raw.trim().toHttpUrlOrNull()?.takeIf {
+    val localTest = allowLoopback && (it.host == "127.0.0.1" || it.host == "localhost")
+    (it.isHttps || localTest) && it.encodedPath == "/" && it.query == null && it.fragment == null &&
         it.username.isEmpty() && it.password.isEmpty()
 }
+
+internal fun appSignalingOrigin(raw: String): HttpUrl? = signalingOrigin(raw, allowLoopback = BuildConfig.DEBUG)
 
 internal enum class MicConnection { PENDING, WAITING, CONNECTING, CONNECTED, LOST }
 
@@ -41,6 +45,8 @@ internal data class WirelessMic(
     val gain: Int = 100,
     val muted: Boolean = false,
     val preset: VoicePreset = VoicePreset.DRY,
+    val rttMs: Int? = null,
+    val lossPercent: Double? = null,
 )
 
 internal data class WirelessRoom(
@@ -78,6 +84,7 @@ internal class RtcRoom(
                 module.release()
             }
             connect()
+            worker.scheduleWithFixedDelay({ if (!closed.get()) collectMetrics() }, 2, 2, TimeUnit.SECONDS)
         } catch (_: RuntimeException) {
             failRoom("Không khởi tạo được WebRTC trên thiết bị này.")
         } catch (_: LinkageError) {
@@ -280,8 +287,32 @@ internal class RtcRoom(
 
     private fun lost(member: Member) {
         member.pcm.clear()
-        member.info = member.info.copy(connection = MicConnection.LOST)
+        member.info = member.info.copy(connection = MicConnection.LOST, rttMs = null, lossPercent = null)
         snapshot()
+    }
+
+    private fun collectMetrics() {
+        for (member in members.values) {
+            if (member.info.connection != MicConnection.CONNECTED) continue
+            member.peer?.getStats { report -> memberEvent(member) { metrics(member, report) } }
+        }
+    }
+
+    private fun metrics(member: Member, report: RTCStatsReport) {
+        if (member.info.connection != MicConnection.CONNECTED) return
+        val stats = report.statsMap
+        val selectedId = stats.values.firstOrNull { it.type == "transport" }?.members?.get("selectedCandidatePairId") as? String
+        val route = selectedId?.let(stats::get) ?: stats.values.firstOrNull {
+            it.type == "candidate-pair" && it.members["state"] == "succeeded" && it.members["nominated"] == true
+        }
+        val rtt = (route?.members?.get("currentRoundTripTime") as? Number)?.toDouble()
+            ?.takeIf { it.isFinite() && it >= 0.0 }?.let { (it * 1_000).toInt() }
+        val audio = stats.values.firstOrNull { it.type == "inbound-rtp" && it.members["kind"] == "audio" }?.members
+        val received = (audio?.get("packetsReceived") as? Number)?.toDouble()?.coerceAtLeast(0.0)
+        val lost = (audio?.get("packetsLost") as? Number)?.toDouble()?.coerceAtLeast(0.0)
+        val loss = if (received != null && lost != null && received + lost > 0) lost * 100 / (received + lost) else null
+        val updated = member.info.copy(rttMs = rtt, lossPercent = loss)
+        if (updated != member.info) { member.info = updated; snapshot() }
     }
 
     private fun disposePeer(member: Member) {

@@ -15,6 +15,8 @@ npm start
 
 Máy chủ mặc định lắng nghe ở `http://127.0.0.1:8080`. Bài test trình duyệt tự tạo phòng, cấp quyền cho mic giả lập, kiểm tra luồng RTP ở đầu nhận và dừng mic. Địa chỉ localhost dùng cho bài test chạy trên cùng máy. Điện thoại thật cần tên miền HTTPS có chứng chỉ tin cậy.
 
+Để thử **APK debug** bằng máy ảo Android, chạy `adb reverse tcp:8080 tcp:8080`, nhập `http://127.0.0.1:8080` trong app. Mở liên kết phòng trên trình duyệt của máy chạy Node. Bản release yêu cầu HTTPS.
+
 ## Chạy HTTPS cho điện thoại thật
 
 Trên máy chủ có Docker Compose, trỏ DNS của tên miền vào máy chủ và mở cổng TCP 80, 443. Sao chép `.env.example` thành `.env`, sửa `COCOMIC_DOMAIN` thành tên miền của máy chủ rồi chạy ở thư mục gốc.
@@ -34,6 +36,8 @@ Caddy lấy chứng chỉ HTTPS và chuyển tiếp trang mic, `/health` và Web
 4. Trên điện thoại phụ, nhấn **Bật mic**, cấp quyền và giữ trang mở. Trên Android, nhấn **Mở YouTube** để thử nhạc và giọng phát qua cùng loa.
 5. Thử tối đa bốn mic web. Chỉnh **Mức giọng** hoặc **Tắt tiếng** ở từng dòng mic, rồi xác nhận các kênh còn lại vẫn phát. Nút **Ngắt mic** loại riêng một điện thoại khỏi phòng.
 6. Ngắt mạng tạm thời và quan sát kết nối lại. Máy chủ giữ phiên khoảng 25 giây để điện thoại xác thực lại. Đường truyền WebRTC đang hoạt động có thể tiếp tục trong lúc WebSocket kết nối lại. Sau khi hết phiên, người hát cần tham gia lại bằng liên kết phòng còn hiệu lực.
+
+Khi kết nối, CocoMic hiển thị RTT và tỷ lệ mất gói nếu WebRTC báo số liệu. Các số này mô tả đường truyền mạng. Để đo từ lúc thu giọng đến khi loa phát ra, dùng phép đo âm học trong README.
 
 Nếu mic vào phòng nhưng kết nối audio thất bại, kiểm tra cách ly thiết bị trên Wi-Fi, mạng khách, cấu hình hotspot và quyền mạng của trình duyệt. Phòng dùng ICE trực tiếp trên mạng chung. Giữ tên miền của máy chủ ghi đúng trong cấu hình, trong địa chỉ nhập ở Android và trong URL mở bằng trình duyệt.
 

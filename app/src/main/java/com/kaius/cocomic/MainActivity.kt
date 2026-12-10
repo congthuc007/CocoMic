@@ -74,7 +74,7 @@ class MainActivity : ComponentActivity() {
         serverAddress = savedInstanceState?.getString(MicService.ORIGIN)
             ?: getPreferences(MODE_PRIVATE).getString(MicService.ORIGIN, "").orEmpty()
         includeHostMic = savedInstanceState?.getBoolean("include_host_mic") ?: false
-        pendingRoomOrigin = savedInstanceState?.getString("pending_room")?.let(::signalingOrigin)
+        pendingRoomOrigin = savedInstanceState?.getString("pending_room")?.let(::appSignalingOrigin)
         val session = MicService.current.value
         selected = session.output ?: savedInstanceState?.getString(MicService.ROUTE)?.let(Output::valueOf) ?: Output.SPEAKER
         pendingStart = savedInstanceState?.getBoolean("permission_pending") ?: false
@@ -108,10 +108,6 @@ class MainActivity : ComponentActivity() {
                             OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
                                 Text("Cài đặt Bluetooth")
                             }
-                        }
-                        state.room?.let { room ->
-                            RoomPanel(room, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
-                                { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset)
                         }
                         Button(
                             enabled = !pendingStart && state.session != Session.STOPPING,
@@ -155,6 +151,10 @@ class MainActivity : ComponentActivity() {
                                 }
                             })
                         Text("Để âm lượng media thấp khi thử, rồi tăng dần nếu không hú.")
+                        state.room?.let { room ->
+                            RoomPanel(room, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
+                                { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset)
+                        }
                         if (running) EffectsPanel(state.effects) { startService(MicService.effects(this@MainActivity, it)) }
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
                                         "Đầu ra đã sẵn sàng. Bỏ tắt tiếng để hát."
                                     !info.routeReady -> "Đang im lặng vì đầu vào hoặc đầu ra chưa đúng."
                                     state.muted || state.gain == 0 -> "Đang tắt tiếng"
+                                    state.waitingForWebMic -> "Đang chờ mic web phát"
                                     else -> "Đang phát giọng hát"
                                 })
                                 LinearProgressIndicator(progress = { info.inputPeak.coerceIn(0f, 1f) },
@@ -221,7 +222,7 @@ class MainActivity : ComponentActivity() {
 
     private fun startRoom() {
         notice = null
-        val origin = signalingOrigin(serverAddress)
+        val origin = appSignalingOrigin(serverAddress)
         if (origin == null) {
             notice = "Nhập địa chỉ HTTPS của máy chủ, ví dụ https://mic.example.com."
             return
