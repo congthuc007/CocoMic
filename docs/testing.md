@@ -1,5 +1,7 @@
 # Kiểm thử CocoMic 0.2.0
 
+GitHub Actions chạy build Android, lint, unit test và bộ test trình duyệt trên `main` và pull request. Kiểm thử có máy ảo dùng các lệnh ADB bên dưới. [Cấu hình kiểm thử tự động](../.github/workflows/verify.yml)
+
 ## Kiểm tra tự động
 
 Chạy các lệnh sau ở thư mục dự án trên Windows. Trên macOS hoặc Linux, dùng `./gradlew` thay cho `./gradlew.bat`.
