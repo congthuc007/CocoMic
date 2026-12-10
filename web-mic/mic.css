@@ -1,0 +1,9 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #1c081b; color: #f7eaf4; }
+body { margin: 0; }
+main { max-width: 24rem; margin: 8vh auto; padding: 1.5rem; }
+h1 { margin-bottom: 0; color: #bcff00; font-size: 3rem; }
+form { display: grid; gap: .6rem; }
+button, input { font: inherit; padding: .7rem .9rem; border-radius: .55rem; border: 1px solid #806579; }
+button { color: #192000; background: #bcff00; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+footer { margin-top: 2.5rem; color: #d1b9cb; font-size: .875rem; }
