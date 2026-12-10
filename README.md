@@ -12,6 +12,8 @@ Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để
 4. Nhấn **Mở YouTube**, phát video karaoke rồi hát thử. Dịch vụ tiền cảnh giữ phiên mic khi YouTube ở màn hình trước.
 5. Dùng **Tắt tiếng** hoặc **Bỏ tắt tiếng** trong CocoMic hay trong thông báo. Khi hát xong, nhấn **Tắt mic** để kết thúc phiên.
 
+Trong lúc phiên đang chạy, chọn **Hiện nút nổi khi hát** và cấp quyền hiển thị trên ứng dụng khác để mở bảng chỉnh nhanh khi dùng YouTube. Kéo nút đến vị trí thuận tay. Chạm nút để chỉnh mức giọng, tắt tiếng hoặc dừng phiên. Có thể quay lại CocoMic hoặc ẩn nút ngay từ bảng nổi.
+
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
 
 Để thử điện thoại khác làm mic, xem [hướng dẫn máy chủ và phòng mic](docs/wireless-mic.md).
@@ -77,6 +79,7 @@ Build debug, lint và unit test cho phép tính độ trễ và xử lý đổi 
 | Loa Bluetooth | Ghép và chọn loa trong Android, rồi bật mic ở chế độ **Loa Bluetooth**. Phát YouTube. | App hiện tên loa thực tế. Cả hai luồng phát trên loa Bluetooth. |
 | Mức giọng và điều khiển phiên | Kéo **Mức giọng hát** khi đang nói. Thử **Tắt tiếng**, **Bỏ tắt tiếng** và **Tắt mic** trong app và từ thông báo khi YouTube đang phát. | Mức giọng thay đổi trong lúc kéo. Tắt tiếng chỉ ngắt giọng hát. Dừng phiên giải phóng mic và gỡ thông báo. |
 | Mất loa Bluetooth | Tắt loa khi đang hát, sau đó kết nối và chọn lại loa. | CocoMic ngắt giọng khi đổi đường âm thanh. Có thể phát lại sau khi đúng đầu ra và nhấn **Bỏ tắt tiếng**. |
+| Điều khiển nổi | Cấp quyền, kéo nút tới mép, mở và thu gọn bảng khi YouTube đang phát, sau đó xoay máy nếu ứng dụng cho phép. | Bảng điều khiển nằm trong vùng màn hình, chỉnh được mức giọng và biến mất khi dừng phiên. |
 
 Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường âm thanh, ước tính độ trễ và số lần AudioTrack thiếu mẫu (`underruns`). Ghi model điện thoại, phiên bản Android và model loa vào kết quả thử.
 
@@ -108,7 +111,8 @@ Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu kh
 1. **Phase 0 và 1.** Mic tích hợp, điều khiển phiên qua thông báo và kiểm tra đầu ra media.
 2. **Phase 2.** Mic trình duyệt qua WebRTC và HTTPS.
 3. **Phase 3.** Tối đa bốn mic, mã QR, điều khiển từng kênh và khôi phục phiên.
-4. **Phase 4 và 5.** Bảng điều khiển nổi và hiệu ứng.
+4. **Phase 4.** Bảng điều khiển nổi để dùng khi YouTube ở màn hình trước.
+5. **Phase 5.** Hiệu ứng giọng hát và giới hạn đỉnh.
 
 Xem [hồ sơ thiết kế kỹ thuật](Pocket_Karaoke.pdf) để đọc kiến trúc đầy đủ và tiêu chí nghiệm thu. Tài liệu dùng tên **Pocket Karaoke** trong giai đoạn thiết kế.
 

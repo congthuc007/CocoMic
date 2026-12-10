@@ -64,6 +64,10 @@ class MainActivity : ComponentActivity() {
             startService(MicService.command(this, MicService.REFRESH_NOTIFICATION))
         }
     }
+    private val overlayPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (Settings.canDrawOverlays(this) && MicService.current.value.session == Session.RUNNING) toggleOverlay()
+        else if (!Settings.canDrawOverlays(this)) notice = "Chưa có quyền hiển thị nút nổi. Có thể dùng điều khiển trong thông báo."
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +85,7 @@ class MainActivity : ComponentActivity() {
             val state by MicService.current.collectAsState()
             val idle = state.session == Session.IDLE
             val running = state.session == Session.RUNNING
+            val micGain = if (idle) gain else state.gain
             val route = state.output ?: selected
             val info = state.diagnostics
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFBCFF00), background = Color(0xFF1C081B))) {
@@ -133,14 +138,17 @@ class MainActivity : ComponentActivity() {
                                 Text("Mở YouTube")
                             }
                         }
+                        if (running) OutlinedButton(onClick = ::toggleOverlay) {
+                            Text(if (state.overlay) "Ẩn nút nổi" else "Hiện nút nổi khi hát")
+                        }
                         if (idle) RoomSetup(serverAddress, !pendingStart, includeHostMic,
                             { serverAddress = it }, { includeHostMic = it }, ::startRoom)
-                        Text("Mức giọng hát $gain%", style = MaterialTheme.typography.titleMedium)
-                        Slider(value = gain.toFloat(), valueRange = 0f..100f,
+                        Text("Mức giọng hát $micGain%", style = MaterialTheme.typography.titleMedium)
+                        Slider(value = micGain.toFloat(), valueRange = 0f..100f,
                             enabled = idle || running,
                             onValueChange = { value ->
                                 val next = value.roundToInt()
-                                if (next != gain) {
+                                if (next != micGain) {
                                     gain = next
                                     if (running) startService(MicService.command(this@MainActivity, MicService.GAIN)
                                         .putExtra(MicService.GAIN, next))
@@ -239,6 +247,20 @@ class MainActivity : ComponentActivity() {
     private fun shareRoom(link: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
         startActivity(Intent.createChooser(send, "Chia sẻ phòng CocoMic"))
+    }
+
+    private fun toggleOverlay() {
+        notice = null
+        if (Settings.canDrawOverlays(this) || MicService.current.value.overlay) {
+            startService(MicService.command(this, MicService.OVERLAY))
+        } else {
+            val page = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            try {
+                overlayPermission.launch(page)
+            } catch (_: ActivityNotFoundException) {
+                notice = "Máy này chưa mở được trang cấp quyền nút nổi. Dùng thông báo để điều khiển mic."
+            }
+        }
     }
 
     private fun startMic(origin: HttpUrl?, localInRoom: Boolean = false) {

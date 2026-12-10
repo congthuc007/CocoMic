@@ -13,6 +13,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.media.AudioManager
 import android.os.Build
 import android.os.IBinder
@@ -33,6 +34,7 @@ internal data class MicState(
     val diagnostics: Diagnostics = Diagnostics(),
     val message: String? = null,
     val room: WirelessRoom? = null,
+    val overlay: Boolean = false,
 ) {
     val muted: Boolean get() = muteReason != MuteReason.NONE
 }
@@ -40,6 +42,7 @@ internal data class MicState(
 class MicService : Service() {
     private var engine: MicEngine? = null
     private var room: RtcRoom? = null
+    private var overlay: MixerOverlay? = null
 
     private val outputLost = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -67,23 +70,10 @@ class MicService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             START -> if (engine == null) begin(intent)
-            STOP -> engine?.let {
-                updateState(state.value.copy(session = Session.STOPPING))
-                room?.close()
-                it.stop()
-            } ?: stopSelf()
-            MUTE, UNMUTE -> engine?.let {
-                val current = state.value
-                if (current.session == Session.RUNNING) {
-                    it.outputGate.setMuted(intent.action == MUTE)
-                    updateState(current.copy(muteReason = it.outputGate.muteReason))
-                }
-            } ?: stopSelf()
-            GAIN -> engine?.let {
-                val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
-                it.gainPercent = gain
-                updateState(state.value.copy(gain = gain))
-            } ?: stopSelf()
+            STOP -> stopSession()
+            MUTE, UNMUTE -> if (engine != null) muteSession(intent.action == MUTE) else stopSelf()
+            GAIN -> if (engine != null) setGain(intent.getIntExtra(GAIN, DEFAULT_GAIN)) else stopSelf()
+            OVERLAY -> if (engine == null) stopSelf() else toggleOverlay()
             REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
             ADMIT, KICK, PEER_MUTE, PEER_GAIN -> {
                 val peer = intent.getStringExtra(PEER)
@@ -126,7 +116,7 @@ class MicService : Service() {
                 room = RtcRoom(applicationContext, origin, remote) { updated ->
                     mainExecutorCompat {
                         val current = state.value
-                        if (room != null && current.session != Session.STOPPING) state.value = current.copy(room = updated)
+                        if (room != null && current.session != Session.STOPPING) updateState(current.copy(room = updated))
                     }
                 }.also { it.start() }
             }
@@ -157,10 +147,66 @@ class MicService : Service() {
     private fun updateState(updated: MicState) {
         val previous = state.value
         state.value = updated
+        overlay?.render(updated)
         if (previous.session == updated.session && previous.muteReason == updated.muteReason &&
             (previous.gain == 0) == (updated.gain == 0) && previous.diagnostics.routeReady == updated.diagnostics.routeReady &&
             previous.diagnostics.output == updated.diagnostics.output) return
         showNotification(updated)
+    }
+
+    private fun stopSession() {
+        val active = engine
+        if (active == null) { stopSelf(); return }
+        closeOverlay()
+        updateState(state.value.copy(session = Session.STOPPING, overlay = false))
+        room?.close()
+        active.stop()
+    }
+
+    private fun muteSession(muted: Boolean) {
+        val active = engine ?: return
+        val current = state.value
+        if (current.session != Session.RUNNING) return
+        active.outputGate.setMuted(muted)
+        updateState(current.copy(muteReason = active.outputGate.muteReason))
+    }
+
+    private fun setGain(requested: Int) {
+        val active = engine ?: return
+        val gain = requested.coerceIn(0, 100)
+        active.gainPercent = gain
+        updateState(state.value.copy(gain = gain))
+    }
+
+    private fun toggleOverlay() {
+        val current = state.value
+        if (current.session != Session.RUNNING) return
+        if (overlay != null) {
+            hideOverlay()
+            return
+        }
+        val mixer = MixerOverlay(this, ::muteSession, ::setGain, ::stopSession,
+            { startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }, ::hideOverlay)
+        if (mixer.show()) {
+            overlay = mixer
+            updateState(current.copy(overlay = true))
+        } else updateState(current.copy(message = "Android chưa cho hiển thị nút nổi."))
+    }
+
+    private fun hideOverlay() {
+        closeOverlay()
+        updateState(state.value.copy(overlay = false))
+    }
+
+    private fun closeOverlay() {
+        val active = overlay
+        overlay = null
+        active?.dismiss()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay?.reposition()
     }
 
     @SuppressLint("MissingPermission") // The runtime permission is checked before updating the notification.
@@ -173,6 +219,7 @@ class MicService : Service() {
     private fun onFinished(message: String?) {
         mainExecutorCompat {
             engine = null
+            closeOverlay()
             room?.close()
             room = null
             if (message != null) Log.w("CocoMic", message)
@@ -218,6 +265,7 @@ class MicService : Service() {
         unregisterReceiver(outputLost)
         val active = engine
         engine = null
+        closeOverlay()
         room?.close()
         room = null
         active?.stop()
@@ -242,6 +290,7 @@ class MicService : Service() {
         const val ORIGIN = "origin"
         private const val LOCAL_IN_ROOM = "local_in_room"
         const val GAIN = "com.kaius.cocomic.GAIN"
+        const val OVERLAY = "com.kaius.cocomic.OVERLAY"
         const val ROUTE = "route"
         private const val CHANNEL = "mic"
         private const val NOTIFICATION_ID = 1
