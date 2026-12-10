@@ -109,3 +109,7 @@ Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu kh
 4. Thêm bảng điều khiển nổi và hiệu ứng sau khi kiểm chứng đường âm thanh cơ bản.
 
 Xem [hồ sơ thiết kế kỹ thuật](Pocket_Karaoke.pdf) để đọc kiến trúc đầy đủ và tiêu chí nghiệm thu. Tài liệu dùng tên **Pocket Karaoke** trong giai đoạn thiết kế.
+
+## Tác giả
+
+**Nguyễn Công Thức**
