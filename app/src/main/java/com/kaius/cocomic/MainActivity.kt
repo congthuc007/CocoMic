@@ -1,0 +1,191 @@
+package com.kaius.cocomic
+
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import java.util.Locale
+import kotlin.math.roundToInt
+
+class MainActivity : ComponentActivity() {
+    private var selected by mutableStateOf(Output.SPEAKER)
+    private var pendingStart by mutableStateOf(false)
+    private var gain by mutableIntStateOf(15)
+    private var notice by mutableStateOf<String?>(null)
+
+    private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startMic() else {
+            pendingStart = false
+            notice = "Cần cấp quyền mic cho CocoMic trong Cài đặt Android."
+        }
+    }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val session = MicService.current.value
+        selected = session.output ?: savedInstanceState?.getString(MicService.ROUTE)?.let(Output::valueOf) ?: Output.SPEAKER
+        pendingStart = savedInstanceState?.getBoolean("permission_pending") ?: false
+        gain = if (session.session == Session.IDLE) savedInstanceState?.getInt(MicService.GAIN, session.gain) ?: session.gain else session.gain
+        volumeControlStream = AudioManager.STREAM_MUSIC
+
+        setContent {
+            val state by MicService.current.collectAsState()
+            val idle = state.session == Session.IDLE
+            val running = state.session == Session.RUNNING
+            val route = state.output ?: selected
+            val info = state.diagnostics
+            MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFFBCFF00), background = Color(0xFF1C081B))) {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text("CocoMic", style = MaterialTheme.typography.displaySmall)
+                        Text("Đầu ra cần thử", style = MaterialTheme.typography.titleMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Output.entries.forEach { option ->
+                                FilterChip(selected = route == option, enabled = idle && !pendingStart,
+                                    onClick = { selected = option }, label = { Text(option.label) })
+                            }
+                        }
+                        Text(if (route == Output.SPEAKER) "Chọn loa điện thoại trong đầu ra media của Android."
+                            else "Ghép loa Bluetooth và chọn loa làm đầu ra media của Android.")
+                        if (route == Output.BLUETOOTH) {
+                            OutlinedButton(onClick = { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }) {
+                                Text("Cài đặt Bluetooth")
+                            }
+                        }
+                        Button(
+                            enabled = !pendingStart && state.session != Session.STOPPING,
+                            onClick = {
+                                if (idle) requestMic() else startService(MicService.command(this@MainActivity, MicService.STOP))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(when (state.session) {
+                                Session.IDLE -> if (pendingStart) "Đang mở mic…" else "Bật mic"
+                                Session.STOPPING -> "Đang tắt mic…"
+                                else -> "Tắt mic"
+                            })
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(enabled = running && (!state.muted || info.routeReady),
+                                onClick = { startService(MicService.command(this@MainActivity, MicService.MUTE)) }) {
+                                Text(if (state.muted) "Bỏ tắt tiếng" else "Tắt tiếng")
+                            }
+                            OutlinedButton(onClick = ::openYouTube) { Text("Mở YouTube") }
+                        }
+                        Text("Mức giọng hát $gain%", style = MaterialTheme.typography.titleMedium)
+                        Slider(value = gain.toFloat(), valueRange = 0f..100f,
+                            enabled = idle || running,
+                            onValueChange = { gain = it.roundToInt() },
+                            onValueChangeFinished = {
+                                if (running) startService(MicService.command(this@MainActivity, MicService.GAIN)
+                                    .putExtra(MicService.GAIN, gain))
+                            })
+                        Text("Để âm lượng media thấp khi thử, rồi tăng dần nếu không hú.")
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Chẩn đoán âm thanh", style = MaterialTheme.typography.titleMedium)
+                                Text("Mic đang dùng: ${info.input ?: "—"}")
+                                Text("Đầu ra thực tế: ${info.output ?: "—"}")
+                                Text(when {
+                                    idle -> "Mic đã tắt"
+                                    !running -> "Đang chuyển trạng thái"
+                                    !info.routeReady -> "Đang im lặng vì đầu vào hoặc đầu ra chưa đúng."
+                                    state.muted || state.gain == 0 -> "Đang tắt tiếng"
+                                    else -> "Đang phát giọng hát"
+                                })
+                                LinearProgressIndicator(progress = { info.inputPeak.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth())
+                                val timing = info.latency
+                                Text(if (timing != null) String.format(Locale.getDefault(),
+                                    "Độ trễ ước tính: %.1f ms\nTrung vị: %.1f ms (%d mẫu)",
+                                    timing.latestMs, timing.medianMs, timing.count)
+                                    else "Độ trễ ước tính: chưa có timestamp hợp lệ")
+                                Text("Lần thiếu mẫu ở đầu ra: ${info.underruns}")
+                            }
+                        }
+                        (notice ?: state.message)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString(MicService.ROUTE, selected.name)
+        outState.putInt(MicService.GAIN, gain)
+        outState.putBoolean("permission_pending", pendingStart)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun requestMic() {
+        notice = null
+        pendingStart = true
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startMic()
+        else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    private fun startMic() {
+        pendingStart = false
+        try {
+            startForegroundService(MicService.command(this, MicService.START)
+                .putExtra(MicService.ROUTE, selected.name).putExtra(MicService.GAIN, gain))
+        } catch (error: IllegalStateException) {
+            notice = "Không khởi động được mic. Hãy mở lại CocoMic rồi thử lại."
+            return
+        } catch (error: SecurityException) {
+            notice = "Android chưa cho phép mở mic. Kiểm tra quyền rồi thử lại."
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    private fun openYouTube() {
+        notice = null
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/")).setPackage("com.google.android.youtube")
+        try {
+            startActivity(intent)
+        } catch (error: ActivityNotFoundException) {
+            notice = "Chưa tìm thấy ứng dụng YouTube trên máy."
+        }
+    }
+}
