@@ -38,6 +38,7 @@ internal data class Diagnostics(
 internal class MicEngine(
     private val audioManager: AudioManager,
     private val output: Output,
+    private val remote: RemoteMixer?,
     private val publish: (Diagnostics) -> Unit,
     private val finished: (String?) -> Unit,
 ) {
@@ -56,19 +57,21 @@ internal class MicEngine(
         var failure: String? = null
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
-            val inputBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, PCM)
             val outputBuffer = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, PCM)
-            check(inputBuffer > 0 && outputBuffer > 0) { "Thiết bị không hỗ trợ cấu hình mic 48 kHz." }
-
-            val mic = AudioRecord.Builder()
-                .setAudioSource(MediaRecorder.AudioSource.MIC)
-                .setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO))
-                .setBufferSizeInBytes(maxOf(inputBuffer * 2, BLOCK * 4))
-                .build().also { record = it }
-            check(mic.state == AudioRecord.STATE_INITIALIZED) { "Không khởi tạo được mic." }
-            val builtIn = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
-                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
-            if (builtIn != null) mic.setPreferredDevice(builtIn)
+            check(outputBuffer > 0) { "Thiết bị không hỗ trợ đầu ra 48 kHz." }
+            if (remote == null) {
+                val inputBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, PCM)
+                check(inputBuffer > 0) { "Thiết bị không hỗ trợ mic 48 kHz." }
+                val mic = AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(format(AudioFormat.CHANNEL_IN_MONO))
+                    .setBufferSizeInBytes(maxOf(inputBuffer * 2, BLOCK * 4))
+                    .build().also { record = it }
+                check(mic.state == AudioRecord.STATE_INITIALIZED) { "Không khởi tạo được mic." }
+                val builtIn = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+                if (builtIn != null) mic.setPreferredDevice(builtIn)
+            }
 
             val speaker = AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder()
@@ -85,10 +88,12 @@ internal class MicEngine(
             // Android's media route is shared with YouTube. Start silent until both routes are known.
             speaker.setVolume(0f)
             if (running.get()) {
-                mic.startRecording()
-                check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Không mở được mic." }
+                record?.let {
+                    it.startRecording()
+                    check(it.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Không mở được mic." }
+                }
                 speaker.play()
-                pump(mic, speaker)
+                pump(record, speaker)
             }
         } catch (error: RuntimeException) {
             if (running.get()) failure = error.message ?: "Đường âm thanh bị gián đoạn."
@@ -106,7 +111,7 @@ internal class MicEngine(
         }
     }
 
-    private fun pump(mic: AudioRecord, speaker: AudioTrack) {
+    private fun pump(mic: AudioRecord?, speaker: AudioTrack) {
         val buffer = ShortArray(BLOCK)
         val inputClock = AudioTimestamp()
         val outputClock = AudioTimestamp()
@@ -120,10 +125,12 @@ internal class MicEngine(
         var outputVolume = 0f
         var peak = 0f
         var latency: LatencyStats? = null
-        while (running.get() && fill(mic, buffer)) {
-            val inputDevice = mic.routedDevice
+        while (running.get()) {
+            if (mic != null && !fill(mic, buffer)) return
+            remote?.render(buffer)
+            val inputDevice = mic?.routedDevice
             val outputDevice = speaker.routedDevice
-            val routeReady = inputDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC && output.matches(outputDevice)
+            val routeReady = (mic == null || inputDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) && output.matches(outputDevice)
             val deviceChanged = inputId != inputDevice?.id || outputId != outputDevice?.id
             val interrupted = outputGate.updateRoute(routeReady, deviceChanged)
             val now = SystemClock.elapsedRealtime()
@@ -147,7 +154,7 @@ internal class MicEngine(
             if (!allowed) buffer.fill(0)
             if (!write(speaker, buffer)) return
 
-            if (routeReady && now - stableSince >= 1_000 && now >= nextSample) {
+            if (mic != null && routeReady && now - stableSince >= 1_000 && now >= nextSample) {
                 val previousFrame = lastOutputFrame
                 nextSample = now + 1_000
                 if (speaker.getTimestamp(outputClock) && outputClock.framePosition > previousFrame) {
@@ -166,7 +173,9 @@ internal class MicEngine(
 
             if (deviceChanged || interrupted || now >= nextPublish) {
                 val diagnostics = Diagnostics(
-                    input = inputDevice?.let { if (it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) "Mic máy" else it.productName.toString() },
+                    input = if (remote != null) "Mic WebRTC" else inputDevice?.let {
+                        if (it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) "Mic máy" else it.productName.toString()
+                    },
                     output = outputDevice?.let { if (Output.SPEAKER.matches(it)) "Loa máy" else it.productName.toString() },
                     routeReady = routeReady,
                     inputPeak = peak,

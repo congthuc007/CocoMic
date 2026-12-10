@@ -19,6 +19,7 @@ import android.os.IBinder
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import okhttp3.HttpUrl
 
 internal enum class Session { IDLE, STARTING, RUNNING, STOPPING }
 
@@ -31,12 +32,14 @@ internal data class MicState(
     val muteReason: MuteReason = MuteReason.NONE,
     val diagnostics: Diagnostics = Diagnostics(),
     val message: String? = null,
+    val room: WirelessRoom? = null,
 ) {
     val muted: Boolean get() = muteReason != MuteReason.NONE
 }
 
 class MicService : Service() {
     private var engine: MicEngine? = null
+    private var room: RtcRoom? = null
 
     private val outputLost = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -66,6 +69,7 @@ class MicService : Service() {
             START -> if (engine == null) begin(intent)
             STOP -> engine?.let {
                 updateState(state.value.copy(session = Session.STOPPING))
+                room?.close()
                 it.stop()
             } ?: stopSelf()
             MUTE, UNMUTE -> engine?.let {
@@ -81,6 +85,12 @@ class MicService : Service() {
                 updateState(state.value.copy(gain = gain))
             } ?: stopSelf()
             REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
+            ADMIT, KICK -> {
+                val peer = intent.getStringExtra(PEER)
+                if (room != null && peer != null) {
+                    if (intent.action == ADMIT) room?.admit(peer) else room?.kick(peer)
+                } else if (engine == null) stopSelf()
+            }
             else -> stopSelf()
         }
         return START_NOT_STICKY
@@ -89,18 +99,30 @@ class MicService : Service() {
     private fun begin(intent: Intent) {
         val output = Output.entries.firstOrNull { it.name == intent.getStringExtra(ROUTE) } ?: Output.SPEAKER
         val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
-        val starting = MicState(session = Session.STARTING, output = output, gain = gain)
+        val origin = intent.getStringExtra(ORIGIN)?.let(::signalingOrigin)
+        val remote = if (origin != null) RemoteMixer() else null
+        val starting = MicState(session = Session.STARTING, output = output, gain = gain,
+            room = if (remote != null) WirelessRoom() else null)
         state.value = starting
         try {
             if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(NOTIFICATION_ID, notification(starting),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
+                    (if (remote == null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                startForeground(NOTIFICATION_ID, notification(starting), type)
             } else {
                 startForeground(NOTIFICATION_ID, notification(starting))
             }
-            engine = MicEngine(getSystemService(AudioManager::class.java), output, ::onDiagnostics, ::onFinished)
+            engine = MicEngine(getSystemService(AudioManager::class.java), output, remote, ::onDiagnostics, ::onFinished)
                 .also { it.gainPercent = gain }
             engine?.start()
+            if (origin != null && remote != null) {
+                room = RtcRoom(applicationContext, origin, remote) { updated ->
+                    mainExecutorCompat {
+                        val current = state.value
+                        if (room != null && current.session != Session.STOPPING) state.value = current.copy(room = updated)
+                    }
+                }.also { it.start() }
+            }
         } catch (error: RuntimeException) {
             onFinished(error.message ?: "Không thể chạy mic trong nền.")
         }
@@ -144,6 +166,8 @@ class MicService : Service() {
     private fun onFinished(message: String?) {
         mainExecutorCompat {
             engine = null
+            room?.close()
+            room = null
             if (message != null) Log.w("CocoMic", message)
             state.value = MicState(gain = state.value.gain, message = message)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -168,7 +192,7 @@ class MicService : Service() {
         }
         val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic_status)
-            .setContentTitle("CocoMic đang dùng mic")
+            .setContentTitle(if (state.room == null) "CocoMic đang dùng mic" else "Phòng mic CocoMic")
             .setContentText(content)
             .setContentIntent(open)
             .setOngoing(true)
@@ -179,13 +203,16 @@ class MicService : Service() {
             builder.addAction(Notification.Action.Builder(null,
                 if (state.muted) "Bỏ tắt tiếng" else "Tắt tiếng", mute).build())
         }
-        return builder.addAction(Notification.Action.Builder(null, "Tắt mic", stop).build()).build()
+        return builder.addAction(Notification.Action.Builder(null,
+            if (state.room == null) "Tắt mic" else "Đóng phòng", stop).build()).build()
     }
 
     override fun onDestroy() {
         unregisterReceiver(outputLost)
         val active = engine
         engine = null
+        room?.close()
+        room = null
         active?.stop()
         if (active != null) state.value = MicState(gain = state.value.gain)
         mainHandler.removeCallbacksAndMessages(null)
@@ -200,6 +227,10 @@ class MicService : Service() {
         const val MUTE = "com.kaius.cocomic.MUTE"
         const val UNMUTE = "com.kaius.cocomic.UNMUTE"
         const val REFRESH_NOTIFICATION = "com.kaius.cocomic.REFRESH_NOTIFICATION"
+        const val ADMIT = "com.kaius.cocomic.ADMIT"
+        const val KICK = "com.kaius.cocomic.KICK"
+        const val PEER = "peer"
+        const val ORIGIN = "origin"
         const val GAIN = "com.kaius.cocomic.GAIN"
         const val ROUTE = "route"
         private const val CHANNEL = "mic"
@@ -210,12 +241,14 @@ class MicService : Service() {
         fun command(context: Context, action: String) = Intent(context, MicService::class.java).setAction(action)
 
         // Reserve the session synchronously so a second tap cannot enqueue another start.
-        fun start(context: Context, output: Output, gain: Int) {
+        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl? = null) {
             if (state.value.session != Session.IDLE) return
             val previous = state.value
-            state.value = MicState(session = Session.STARTING, output = output, gain = gain)
+            state.value = MicState(session = Session.STARTING, output = output, gain = gain,
+                room = if (origin != null) WirelessRoom() else null)
             try {
-                context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain))
+                context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain)
+                    .putExtra(ORIGIN, origin?.toString()))
             } catch (error: RuntimeException) {
                 state.value = previous
                 throw error

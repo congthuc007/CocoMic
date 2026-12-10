@@ -1,0 +1,26 @@
+services:
+  signaling:
+    build:
+      context: .
+      dockerfile: signaling-server/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      PUBLIC_ORIGIN: https://${COCOMIC_DOMAIN:?Set COCOMIC_DOMAIN in .env}
+    restart: unless-stopped
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      COCOMIC_DOMAIN: ${COCOMIC_DOMAIN:?Set COCOMIC_DOMAIN in .env}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - ./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - signaling
+    restart: unless-stopped
+volumes:
+  caddy_data:
+  caddy_config:

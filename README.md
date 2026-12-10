@@ -1,6 +1,6 @@
 # CocoMic
 
-CocoMic biến điện thoại Android thành máy karaoke. **Phase 0 (`v0.1.0`)** dùng mic tích hợp của máy chính, mở nhạc trong ứng dụng YouTube và phát giọng hát qua cùng đường media của Android. **Phase 1** bổ sung điều chỉnh mức giọng tức thời, điều khiển tắt tiếng từ thông báo và xử lý khi đường âm thanh thay đổi. Có thể thử bằng loa điện thoại hoặc loa Bluetooth. Tính năng dùng iPhone hoặc điện thoại Android khác làm mic nằm trong lộ trình.
+CocoMic biến điện thoại Android thành máy karaoke. **Phase 0 (`v0.1.0`)** dùng mic tích hợp của máy chính, mở nhạc trong ứng dụng YouTube và phát giọng hát qua cùng đường media của Android. **Phase 1** bổ sung điều chỉnh mức giọng tức thời, điều khiển tắt tiếng từ thông báo và xử lý khi đường âm thanh thay đổi. **Phase 2** thêm phòng mic qua Safari hoặc Chrome với máy chủ HTTPS. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
 ## Dùng trên Android
 
@@ -13,6 +13,8 @@ Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để
 5. Dùng **Tắt tiếng** hoặc **Bỏ tắt tiếng** trong CocoMic hay trong thông báo. Khi hát xong, nhấn **Tắt mic** để kết thúc phiên.
 
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
+
+Để thử điện thoại khác làm mic, xem [hướng dẫn máy chủ và phòng mic](docs/wireless-mic.md).
 
 ## Build và cài APK
 

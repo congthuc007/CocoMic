@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import okhttp3.HttpUrl
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -47,6 +48,7 @@ class MainActivity : ComponentActivity() {
     private var pendingStart by mutableStateOf(false)
     private var gain by mutableIntStateOf(DEFAULT_GAIN)
     private var notice by mutableStateOf<String?>(null)
+    private var serverAddress by mutableStateOf("")
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startMic() else {
@@ -62,6 +64,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        serverAddress = savedInstanceState?.getString(MicService.ORIGIN)
+            ?: getPreferences(MODE_PRIVATE).getString(MicService.ORIGIN, "").orEmpty()
         val session = MicService.current.value
         selected = session.output ?: savedInstanceState?.getString(MicService.ROUTE)?.let(Output::valueOf) ?: Output.SPEAKER
         pendingStart = savedInstanceState?.getBoolean("permission_pending") ?: false
@@ -95,6 +99,10 @@ class MainActivity : ComponentActivity() {
                                 Text("Cài đặt Bluetooth")
                             }
                         }
+                        state.room?.let { room ->
+                            RoomPanel(room, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
+                                { commandPeer(MicService.KICK, it) })
+                        }
                         Button(
                             enabled = !pendingStart && state.session != Session.STOPPING,
                             onClick = {
@@ -105,7 +113,7 @@ class MainActivity : ComponentActivity() {
                             Text(when (state.session) {
                                 Session.IDLE -> if (pendingStart) "Đang mở mic…" else "Bật mic"
                                 Session.STOPPING -> "Đang tắt mic…"
-                                else -> "Tắt mic"
+                                else -> if (state.room == null) "Tắt mic" else "Đóng phòng"
                             })
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -120,6 +128,7 @@ class MainActivity : ComponentActivity() {
                                 Text("Mở YouTube")
                             }
                         }
+                        if (idle) RoomSetup(serverAddress, !pendingStart, { serverAddress = it }, ::startRoom)
                         Text("Mức giọng hát $gain%", style = MaterialTheme.typography.titleMedium)
                         Slider(value = gain.toFloat(), valueRange = 0f..100f,
                             enabled = idle || running,
@@ -151,10 +160,13 @@ class MainActivity : ComponentActivity() {
                                 LinearProgressIndicator(progress = { info.inputPeak.coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth())
                                 val timing = info.latency
-                                Text(if (timing != null) String.format(Locale.getDefault(),
-                                    "Độ trễ ước tính: %.1f ms\nTrung vị: %.1f ms (%d mẫu)",
-                                    timing.latestMs, timing.medianMs, timing.count)
-                                    else "Độ trễ ước tính: chưa có timestamp hợp lệ")
+                                Text(when {
+                                    state.room != null -> "Đo độ trễ đến loa bằng cách thu hai tiếng gõ trên máy khác."
+                                    timing != null -> String.format(Locale.getDefault(),
+                                        "Độ trễ ước tính: %.1f ms\nTrung vị: %.1f ms (%d mẫu)",
+                                        timing.latestMs, timing.medianMs, timing.count)
+                                    else -> "Độ trễ ước tính: chưa có timestamp hợp lệ"
+                                })
                                 Text("Lần thiếu mẫu ở đầu ra: ${info.underruns}")
                             }
                         }
@@ -171,6 +183,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(MicService.ROUTE, selected.name)
         outState.putInt(MicService.GAIN, gain)
+        outState.putString(MicService.ORIGIN, serverAddress)
         outState.putBoolean("permission_pending", pendingStart)
         super.onSaveInstanceState(outState)
     }
@@ -182,10 +195,31 @@ class MainActivity : ComponentActivity() {
         else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    private fun startMic() {
+    private fun startRoom() {
+        notice = null
+        val origin = signalingOrigin(serverAddress)
+        if (origin == null) {
+            notice = "Nhập địa chỉ HTTPS của máy chủ, ví dụ https://mic.example.com."
+            return
+        }
+        serverAddress = origin.toString()
+        getPreferences(MODE_PRIVATE).edit().putString(MicService.ORIGIN, serverAddress).apply()
+        startMic(origin)
+    }
+
+    private fun commandPeer(action: String, id: String) {
+        startService(MicService.command(this, action).putExtra(MicService.PEER, id))
+    }
+
+    private fun shareRoom(link: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
+        startActivity(Intent.createChooser(send, "Chia sẻ phòng CocoMic"))
+    }
+
+    private fun startMic(origin: HttpUrl? = null) {
         pendingStart = false
         try {
-            MicService.start(this, selected, gain)
+            MicService.start(this, selected, gain, origin)
         } catch (error: IllegalStateException) {
             notice = "Không khởi động được mic. Hãy mở lại CocoMic rồi thử lại."
             return

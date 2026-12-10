@@ -1,0 +1,39 @@
+# Mic không dây CocoMic
+
+Máy Android chạy CocoMic và phát YouTube. Điện thoại thứ hai mở liên kết phòng trong Safari hoặc Chrome, xin vào phòng và bật mic sau khi được máy chính chấp nhận. Giọng hát đi trực tiếp qua WebRTC trên mạng chung. HTTPS và WebSocket phục vụ trang web và trao đổi thông tin kết nối.
+
+## Chạy máy chủ cục bộ để phát triển
+
+```sh
+cd signaling-server
+npm ci
+npm test
+npx playwright install chromium
+npm run test:browser
+npm start
+```
+
+Máy chủ mặc định lắng nghe ở `http://127.0.0.1:8080`. Bài test trình duyệt tự tạo phòng, cấp quyền cho mic giả lập, kiểm tra luồng RTP ở đầu nhận và dừng mic. Địa chỉ localhost dùng cho bài test chạy trên cùng máy. Điện thoại thật cần tên miền HTTPS có chứng chỉ tin cậy.
+
+## Chạy HTTPS cho điện thoại thật
+
+Trên máy chủ có Docker Compose, trỏ DNS của tên miền vào máy chủ và mở cổng TCP 80, 443. Sao chép `.env.example` thành `.env`, sửa `COCOMIC_DOMAIN` thành tên miền của máy chủ rồi chạy ở thư mục gốc.
+
+```sh
+docker compose config --quiet
+docker compose up --build -d
+```
+
+Caddy lấy chứng chỉ HTTPS và chuyển tiếp trang mic, `/health` và WebSocket `/ws` tới Node. Mở `https://<tên-miền>/health` và kiểm tra phản hồi `ok`.
+
+## Tạo phòng và hát
+
+1. Nối hai điện thoại vào cùng Wi-Fi hoặc hotspot. Nếu dùng loa Bluetooth, chọn loa làm đầu ra media trên Android.
+2. Trong CocoMic, chọn **Loa máy** hoặc **Loa Bluetooth**, nhập `https://<tên-miền>` rồi nhấn **Tạo phòng**.
+3. Gửi **Chia sẻ liên kết** sang điện thoại làm mic. Mở liên kết trong Safari hoặc Chrome và nhấn **Tham gia phòng**. Trên Android, xác nhận tên mic rồi nhấn **Chấp nhận**.
+4. Trên điện thoại phụ, nhấn **Bật mic**, cấp quyền và giữ trang mở. Trên Android, nhấn **Mở YouTube** để thử nhạc và giọng phát qua cùng loa.
+5. Thử giảm âm lượng, tắt tiếng, ngắt loa Bluetooth, đóng phòng và kiểm tra rằng giọng ngừng phát trong từng trường hợp.
+
+Nếu mic vào phòng nhưng kết nối audio thất bại, kiểm tra cách ly thiết bị trên Wi-Fi, mạng khách, cấu hình hotspot và quyền mạng của trình duyệt. Phòng dùng ICE trực tiếp trên mạng chung. Giữ tên miền của máy chủ ghi đúng trong cấu hình, trong địa chỉ nhập ở Android và trong URL mở bằng trình duyệt.
+
+Phiên WebRTC không lưu bản ghi. Liên kết phòng dùng mã ngẫu nhiên và máy chính duyệt từng điện thoại. Mã hết hạn theo phiên hoặc khi phòng đóng.
