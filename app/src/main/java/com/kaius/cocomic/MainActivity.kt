@@ -44,7 +44,7 @@ import kotlin.math.roundToInt
 class MainActivity : ComponentActivity() {
     private var selected by mutableStateOf(Output.SPEAKER)
     private var pendingStart by mutableStateOf(false)
-    private var gain by mutableIntStateOf(15)
+    private var gain by mutableIntStateOf(DEFAULT_GAIN)
     private var notice by mutableStateOf<String?>(null)
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -53,7 +53,11 @@ class MainActivity : ComponentActivity() {
             notice = "Cần cấp quyền mic cho CocoMic trong Cài đặt Android."
         }
     }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted && MicService.current.value.session != Session.IDLE) {
+            startService(MicService.command(this, MicService.REFRESH_NOTIFICATION))
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -105,18 +109,26 @@ class MainActivity : ComponentActivity() {
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(enabled = running && (!state.muted || info.routeReady),
-                                onClick = { startService(MicService.command(this@MainActivity, MicService.MUTE)) }) {
+                                onClick = {
+                                    val action = if (state.muted) MicService.UNMUTE else MicService.MUTE
+                                    startService(MicService.command(this@MainActivity, action))
+                                }) {
                                 Text(if (state.muted) "Bỏ tắt tiếng" else "Tắt tiếng")
                             }
-                            OutlinedButton(onClick = ::openYouTube) { Text("Mở YouTube") }
+                            OutlinedButton(onClick = ::openYouTube, enabled = !pendingStart && state.session != Session.STARTING) {
+                                Text("Mở YouTube")
+                            }
                         }
                         Text("Mức giọng hát $gain%", style = MaterialTheme.typography.titleMedium)
                         Slider(value = gain.toFloat(), valueRange = 0f..100f,
                             enabled = idle || running,
-                            onValueChange = { gain = it.roundToInt() },
-                            onValueChangeFinished = {
-                                if (running) startService(MicService.command(this@MainActivity, MicService.GAIN)
-                                    .putExtra(MicService.GAIN, gain))
+                            onValueChange = { value ->
+                                val next = value.roundToInt()
+                                if (next != gain) {
+                                    gain = next
+                                    if (running) startService(MicService.command(this@MainActivity, MicService.GAIN)
+                                        .putExtra(MicService.GAIN, next))
+                                }
                             })
                         Text("Để âm lượng media thấp khi thử, rồi tăng dần nếu không hú.")
                         Card(modifier = Modifier.fillMaxWidth()) {
@@ -127,6 +139,10 @@ class MainActivity : ComponentActivity() {
                                 Text(when {
                                     idle -> "Mic đã tắt"
                                     !running -> "Đang chuyển trạng thái"
+                                    state.muteReason == MuteReason.ROUTE_CHANGED && !info.routeReady ->
+                                        "Đường âm thanh đã đổi. Chọn lại đầu ra trên Android."
+                                    state.muteReason == MuteReason.ROUTE_CHANGED ->
+                                        "Đầu ra đã sẵn sàng. Bỏ tắt tiếng để hát."
                                     !info.routeReady -> "Đang im lặng vì đầu vào hoặc đầu ra chưa đúng."
                                     state.muted || state.gain == 0 -> "Đang tắt tiếng"
                                     else -> "Đang phát giọng hát"
@@ -165,8 +181,7 @@ class MainActivity : ComponentActivity() {
     private fun startMic() {
         pendingStart = false
         try {
-            startForegroundService(MicService.command(this, MicService.START)
-                .putExtra(MicService.ROUTE, selected.name).putExtra(MicService.GAIN, gain))
+            MicService.start(this, selected, gain)
         } catch (error: IllegalStateException) {
             notice = "Không khởi động được mic. Hãy mở lại CocoMic rồi thử lại."
             return

@@ -1,6 +1,6 @@
 # CocoMic
 
-CocoMic biến điện thoại Android thành máy karaoke. **Phase 0 (`v0.1.0`)** dùng mic tích hợp của máy chính, mở nhạc trong ứng dụng YouTube và phát giọng hát qua cùng đường media của Android. Có thể thử bằng loa điện thoại hoặc loa Bluetooth. Tính năng dùng iPhone hoặc điện thoại Android khác làm mic nằm trong lộ trình.
+CocoMic biến điện thoại Android thành máy karaoke. **Phase 0 (`v0.1.0`)** dùng mic tích hợp của máy chính, mở nhạc trong ứng dụng YouTube và phát giọng hát qua cùng đường media của Android. **Phase 1** bổ sung điều chỉnh mức giọng tức thời, điều khiển tắt tiếng từ thông báo và xử lý khi đường âm thanh thay đổi. Có thể thử bằng loa điện thoại hoặc loa Bluetooth. Tính năng dùng iPhone hoặc điện thoại Android khác làm mic nằm trong lộ trình.
 
 ## Dùng trên Android
 
@@ -10,7 +10,7 @@ Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để
 2. Nhấn **Bật mic** khi CocoMic đang hiển thị và cấp quyền mic. Để dùng nút **Tắt mic** từ thông báo, cho phép CocoMic gửi thông báo nếu Android hỏi.
 3. Trong **Chẩn đoán âm thanh**, kiểm tra **Mic máy** và **Đầu ra thực tế**. Nói thử và tăng dần **Mức giọng hát** nếu cần.
 4. Nhấn **Mở YouTube**, phát video karaoke rồi hát thử. Dịch vụ tiền cảnh giữ phiên mic khi YouTube ở màn hình trước.
-5. Dùng **Tắt tiếng** để ngắt giọng tạm thời. Khi hát xong, nhấn **Tắt mic** trong CocoMic hoặc trong thông báo.
+5. Dùng **Tắt tiếng** hoặc **Bỏ tắt tiếng** trong CocoMic hay trong thông báo. Khi hát xong, nhấn **Tắt mic** để kết thúc phiên.
 
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
 
@@ -45,7 +45,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -s CocoMic:I
 ```
 
-## Kiến trúc Phase 0
+## Kiến trúc Android
 
 ```mermaid
 flowchart LR
@@ -60,19 +60,20 @@ flowchart LR
 - `MainActivity` dùng Jetpack Compose cho giao diện, xin quyền mic và mở ứng dụng YouTube.
 - `MicService` quản lý vòng đời phiên, thông báo, mức giọng, tắt tiếng và trạng thái chẩn đoán.
 - `MicEngine` thu và phát PCM 16-bit mono ở 48 kHz theo khối 10 ms. Engine ưu tiên mic tích hợp, đọc đầu ra thực tế và phát qua luồng media chung của Android.
+- `MicOutputGate` giữ giọng hát tắt tiếng khi thiết bị âm thanh đổi hoặc mất kết nối. Sau khi khôi phục đường âm thanh phù hợp, người hát chủ động bật tiếng lại.
 - `Latency.kt` quy timestamp thu và phát về cùng vị trí mẫu PCM, lọc timestamp không hợp lệ và tính trung vị của tối đa 25 mẫu gần nhất trên đường âm thanh hiện tại.
 
 CocoMic giữ mẫu mic trong bộ nhớ để phát trực tiếp, không lưu bản ghi. YouTube tự phát nhạc trong ứng dụng chính thức. Điều khiển **Mức giọng hát** chỉ chỉnh mic, còn nút âm lượng của điện thoại chỉnh âm lượng media chung.
 
 ## Kiểm tra trên thiết bị thật
 
-Build debug, lint và 3 unit test cho phép tính độ trễ đã chạy thành công. Đường âm thanh, phát đồng thời với YouTube và độ trễ âm học vẫn chờ xác nhận trên thiết bị thật.
+Build debug, lint và unit test cho phép tính độ trễ và xử lý đổi đầu ra đã chạy thành công. Đường âm thanh, phát đồng thời với YouTube và độ trễ âm học vẫn chờ xác nhận trên thiết bị thật.
 
 | Kịch bản | Cách thử | Kết quả cần xác nhận |
 | --- | --- | --- |
 | Loa máy | Chọn loa điện thoại trong đầu ra media Android hoặc ngắt loa Bluetooth. Bật mic và phát YouTube. | **Đầu ra thực tế** hiện **Loa máy**. Nghe được cả nhạc và giọng, thanh tín hiệu thay đổi khi nói. |
 | Loa Bluetooth | Ghép và chọn loa trong Android, rồi bật mic ở chế độ **Loa Bluetooth**. Phát YouTube. | App hiện tên loa thực tế. Cả hai luồng phát trên loa Bluetooth. |
-| Tắt tiếng và dừng phiên | Thử **Tắt tiếng**, **Bỏ tắt tiếng** và **Tắt mic**. Mở phiên mới để thử **Tắt mic** từ thông báo. | Tắt tiếng chỉ ngắt giọng hát. Dừng phiên giải phóng mic và gỡ thông báo. |
+| Mức giọng và điều khiển phiên | Kéo **Mức giọng hát** khi đang nói. Thử **Tắt tiếng**, **Bỏ tắt tiếng** và **Tắt mic** trong app và từ thông báo khi YouTube đang phát. | Mức giọng thay đổi trong lúc kéo. Tắt tiếng chỉ ngắt giọng hát. Dừng phiên giải phóng mic và gỡ thông báo. |
 | Mất loa Bluetooth | Tắt loa khi đang hát, sau đó kết nối và chọn lại loa. | CocoMic ngắt giọng khi đổi đường âm thanh. Có thể phát lại sau khi đúng đầu ra và nhấn **Bỏ tắt tiếng**. |
 
 Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường âm thanh, ước tính độ trễ và số lần AudioTrack thiếu mẫu (`underruns`). Ghi model điện thoại, phiên bản Android và model loa vào kết quả thử.
@@ -102,7 +103,7 @@ Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu kh
 
 ## Lộ trình
 
-1. Xác nhận Phase 0 trên Android với loa máy, loa Bluetooth và YouTube.
+1. Xác nhận Phase 0 và điều khiển phiên Phase 1 trên Android với loa máy, loa Bluetooth và YouTube.
 2. Thêm một mic từ Safari hoặc Chrome qua WebRTC và HTTPS, cùng quy trình vào phòng bằng QR.
 3. Thử nhiều mic, chỉnh từng kênh và khôi phục phiên khi mất kết nối.
 4. Thêm bảng điều khiển nổi và hiệu ứng sau khi kiểm chứng đường âm thanh cơ bản.

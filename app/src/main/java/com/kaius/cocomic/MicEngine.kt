@@ -14,7 +14,6 @@ import android.os.Process
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 internal enum class Output(val label: String) {
     SPEAKER("Loa máy"), BLUETOOTH("Loa Bluetooth");
@@ -43,14 +42,12 @@ internal class MicEngine(
     private val finished: (String?) -> Unit,
 ) {
     private val running = AtomicBoolean(true)
-    private val muted = AtomicBoolean(false)
-    @Volatile var gainPercent = 15
+    val outputGate = MicOutputGate()
+    @Volatile var gainPercent = DEFAULT_GAIN
 
     fun start() = Thread(::run, "CocoMic audio").start()
 
     fun stop() { running.set(false) }
-
-    fun setMuted(value: Boolean) { muted.set(value) }
 
     @SuppressLint("MissingPermission") // The activity grants RECORD_AUDIO before starting the service.
     private fun run() {
@@ -123,17 +120,14 @@ internal class MicEngine(
         var outputVolume = 0f
         var peak = 0f
         var latency: LatencyStats? = null
-        var hadMatchingRoute = false
-
         while (running.get() && fill(mic, buffer)) {
             val inputDevice = mic.routedDevice
             val outputDevice = speaker.routedDevice
             val routeReady = inputDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC && output.matches(outputDevice)
-            val interrupted = !routeReady && hadMatchingRoute
-            if (interrupted) muted.set(true)
-            hadMatchingRoute = routeReady
+            val deviceChanged = inputId != inputDevice?.id || outputId != outputDevice?.id
+            val interrupted = outputGate.updateRoute(routeReady, deviceChanged)
             val now = SystemClock.elapsedRealtime()
-            if (inputId != inputDevice?.id || outputId != outputDevice?.id) {
+            if (deviceChanged) {
                 inputId = inputDevice?.id
                 outputId = outputDevice?.id
                 stableSince = now
@@ -143,7 +137,7 @@ internal class MicEngine(
                 latency = null
             }
 
-            val allowed = routeReady && !muted.get()
+            val allowed = outputGate.canOutput()
             val volume = if (allowed) gainPercent / 100f else 0f
             if (outputVolume != volume) {
                 speaker.setVolume(volume)
@@ -170,7 +164,7 @@ internal class MicEngine(
                 }
             }
 
-            if (interrupted || now >= nextPublish) {
+            if (deviceChanged || interrupted || now >= nextPublish) {
                 val diagnostics = Diagnostics(
                     input = inputDevice?.let { if (it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) "Mic máy" else it.productName.toString() },
                     output = outputDevice?.let { if (Output.SPEAKER.matches(it)) "Loa máy" else it.productName.toString() },

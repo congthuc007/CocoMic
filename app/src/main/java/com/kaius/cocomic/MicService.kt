@@ -1,5 +1,7 @@
 package com.kaius.cocomic
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +11,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
 import android.os.Build
@@ -19,23 +22,31 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal enum class Session { IDLE, STARTING, RUNNING, STOPPING }
 
+internal const val DEFAULT_GAIN = 15
+
 internal data class MicState(
     val session: Session = Session.IDLE,
     val output: Output? = null,
-    val gain: Int = 15,
-    val muted: Boolean = false,
+    val gain: Int = DEFAULT_GAIN,
+    val muteReason: MuteReason = MuteReason.NONE,
     val diagnostics: Diagnostics = Diagnostics(),
     val message: String? = null,
-)
+) {
+    val muted: Boolean get() = muteReason != MuteReason.NONE
+}
 
 class MicService : Service() {
     private var engine: MicEngine? = null
 
     private val outputLost = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY && engine != null) {
-                muteAfterOutputLoss()
-            }
+            if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            val active = engine ?: return
+            val current = state.value
+            if (current.session == Session.STOPPING) return
+            active.outputGate.disconnect()
+            updateState(current.copy(muteReason = active.outputGate.muteReason,
+                diagnostics = current.diagnostics.copy(routeReady = false, latency = null)))
         }
     }
 
@@ -54,21 +65,22 @@ class MicService : Service() {
         when (intent?.action) {
             START -> if (engine == null) begin(intent)
             STOP -> engine?.let {
-                state.value = state.value.copy(session = Session.STOPPING)
+                updateState(state.value.copy(session = Session.STOPPING))
                 it.stop()
             } ?: stopSelf()
-            MUTE -> engine?.let {
+            MUTE, UNMUTE -> engine?.let {
                 val current = state.value
-                if (!current.muted || current.diagnostics.routeReady) {
-                    it.setMuted(!current.muted)
-                    state.value = current.copy(muted = !current.muted, message = null)
+                if (current.session == Session.RUNNING) {
+                    it.outputGate.setMuted(intent.action == MUTE)
+                    updateState(current.copy(muteReason = it.outputGate.muteReason))
                 }
             } ?: stopSelf()
             GAIN -> engine?.let {
-                val gain = intent.getIntExtra(GAIN, 15).coerceIn(0, 100)
+                val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
                 it.gainPercent = gain
-                state.value = state.value.copy(gain = gain)
+                updateState(state.value.copy(gain = gain))
             } ?: stopSelf()
+            REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
             else -> stopSelf()
         }
         return START_NOT_STICKY
@@ -76,15 +88,16 @@ class MicService : Service() {
 
     private fun begin(intent: Intent) {
         val output = Output.entries.firstOrNull { it.name == intent.getStringExtra(ROUTE) } ?: Output.SPEAKER
+        val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
+        val starting = MicState(session = Session.STARTING, output = output, gain = gain)
+        state.value = starting
         try {
             if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(NOTIFICATION_ID, notification(),
+                startForeground(NOTIFICATION_ID, notification(starting),
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } else {
-                startForeground(NOTIFICATION_ID, notification())
+                startForeground(NOTIFICATION_ID, notification(starting))
             }
-            val gain = intent.getIntExtra(GAIN, 15).coerceIn(0, 100)
-            state.value = MicState(session = Session.STARTING, output = output, gain = gain)
             engine = MicEngine(getSystemService(AudioManager::class.java), output, ::onDiagnostics, ::onFinished)
                 .also { it.gainPercent = gain }
             engine?.start()
@@ -95,27 +108,37 @@ class MicService : Service() {
 
     private fun onDiagnostics(diagnostics: Diagnostics) {
         mainExecutorCompat {
-            var current = state.value
-            if (engine != null && current.session != Session.STOPPING) {
-                if (current.diagnostics.routeReady && !diagnostics.routeReady) {
-                    muteAfterOutputLoss()
-                    current = state.value
-                }
+            val current = state.value
+            val active = engine
+            if (active != null && current.session != Session.STOPPING) {
+                val updated = current.copy(session = Session.RUNNING, muteReason = active.outputGate.muteReason,
+                    diagnostics = diagnostics)
                 val previous = current.diagnostics
                 if (diagnostics.output != previous.output || diagnostics.input != previous.input ||
                     diagnostics.latency != previous.latency) {
                     Log.i("CocoMic", "input=${diagnostics.input}, output=${diagnostics.output}, " +
-                        "matchingRoute=${diagnostics.routeReady}, muted=${current.muted}, " +
+                        "matchingRoute=${diagnostics.routeReady}, muted=${updated.muted}, " +
                         "underruns=${diagnostics.underruns}, estimate=${diagnostics.latency}")
                 }
-                state.value = current.copy(session = Session.RUNNING, diagnostics = diagnostics)
+                updateState(updated)
             }
         }
     }
 
-    private fun muteAfterOutputLoss() {
-        engine?.setMuted(true)
-        state.value = state.value.copy(muted = true, message = "Đường âm thanh đã đổi. Chọn lại đầu ra rồi bỏ tắt tiếng.")
+    private fun updateState(updated: MicState) {
+        val previous = state.value
+        state.value = updated
+        if (previous.session == updated.session && previous.muteReason == updated.muteReason &&
+            (previous.gain == 0) == (updated.gain == 0) && previous.diagnostics.routeReady == updated.diagnostics.routeReady &&
+            previous.diagnostics.output == updated.diagnostics.output) return
+        showNotification(updated)
+    }
+
+    @SuppressLint("MissingPermission") // The runtime permission is checked before updating the notification.
+    private fun showNotification(updated: MicState) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(updated))
     }
 
     private fun onFinished(message: String?) {
@@ -130,18 +153,33 @@ class MicService : Service() {
 
     private fun mainExecutorCompat(action: () -> Unit) { mainHandler.post { action() } }
 
-    private fun notification(): Notification {
+    private fun notification(state: MicState): Notification {
         val immutable = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), immutable)
         val stop = PendingIntent.getService(this, 1, command(this, STOP), immutable)
-        return Notification.Builder(this, CHANNEL)
+        val content = when {
+            state.session == Session.STARTING -> "Đang mở mic…"
+            state.session == Session.STOPPING -> "Đang tắt mic…"
+            state.muteReason == MuteReason.ROUTE_CHANGED && !state.diagnostics.routeReady -> "Chọn lại đầu ra trên Android."
+            state.muteReason == MuteReason.ROUTE_CHANGED -> "Đầu ra đã sẵn sàng. Bỏ tắt tiếng để hát."
+            !state.diagnostics.routeReady -> "Đang chờ ${state.output?.label ?: "đầu ra media"}."
+            state.muted || state.gain == 0 -> "Mic đang tắt tiếng."
+            else -> "Đang phát qua ${state.diagnostics.output ?: "đầu ra media"}."
+        }
+        val builder = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic_status)
             .setContentTitle("CocoMic đang dùng mic")
-            .setContentText("Nhấn để xem đầu ra và độ trễ.")
+            .setContentText(content)
             .setContentIntent(open)
             .setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Tắt mic", stop).build())
-            .build()
+            .setOnlyAlertOnce(true)
+        if (state.session == Session.RUNNING && (!state.muted || state.diagnostics.routeReady)) {
+            val mute = PendingIntent.getService(this, if (state.muted) 3 else 2,
+                command(this, if (state.muted) UNMUTE else MUTE), immutable)
+            builder.addAction(Notification.Action.Builder(null,
+                if (state.muted) "Bỏ tắt tiếng" else "Tắt tiếng", mute).build())
+        }
+        return builder.addAction(Notification.Action.Builder(null, "Tắt mic", stop).build()).build()
     }
 
     override fun onDestroy() {
@@ -160,6 +198,8 @@ class MicService : Service() {
         const val START = "com.kaius.cocomic.START"
         const val STOP = "com.kaius.cocomic.STOP"
         const val MUTE = "com.kaius.cocomic.MUTE"
+        const val UNMUTE = "com.kaius.cocomic.UNMUTE"
+        const val REFRESH_NOTIFICATION = "com.kaius.cocomic.REFRESH_NOTIFICATION"
         const val GAIN = "com.kaius.cocomic.GAIN"
         const val ROUTE = "route"
         private const val CHANNEL = "mic"
@@ -168,5 +208,18 @@ class MicService : Service() {
         val current = state.asStateFlow()
 
         fun command(context: Context, action: String) = Intent(context, MicService::class.java).setAction(action)
+
+        // Reserve the session synchronously so a second tap cannot enqueue another start.
+        fun start(context: Context, output: Output, gain: Int) {
+            if (state.value.session != Session.IDLE) return
+            val previous = state.value
+            state.value = MicState(session = Session.STARTING, output = output, gain = gain)
+            try {
+                context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain))
+            } catch (error: RuntimeException) {
+                state.value = previous
+                throw error
+            }
+        }
     }
 }
