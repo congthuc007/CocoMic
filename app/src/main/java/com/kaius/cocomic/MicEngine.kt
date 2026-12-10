@@ -46,6 +46,7 @@ internal class MicEngine(
     private val running = AtomicBoolean(true)
     val outputGate = MicOutputGate()
     @Volatile var gainPercent = DEFAULT_GAIN
+    @Volatile var voiceEffects = VoiceEffects()
 
     fun start() = Thread(::run, "CocoMic audio").start()
 
@@ -116,6 +117,7 @@ internal class MicEngine(
         val buffer = ShortArray(BLOCK)
         val inputClock = AudioTimestamp()
         val outputClock = AudioTimestamp()
+        val effects = VoiceProcessor()
         val samples = LatencyWindow()
         var inputId: Int? = null
         var outputId: Int? = null
@@ -126,6 +128,7 @@ internal class MicEngine(
         var outputVolume = 0f
         var peak = 0f
         var latency: LatencyStats? = null
+        var previouslyAudible = false
         while (running.get()) {
             if (mic != null && !fill(mic, buffer)) return
             val inputDevice = mic?.routedDevice
@@ -153,7 +156,15 @@ internal class MicEngine(
                 outputVolume = volume
             }
             for (sample in buffer) peak = maxOf(peak, abs(sample.toInt()) / 32_768f)
-            if (!allowed) buffer.fill(0)
+            if (allowed && volume > 0f) {
+                effects.configure(voiceEffects)
+                for (index in buffer.indices) buffer[index] =
+                    (effects.process(buffer[index] / 32_768f) * 32_768f).toInt().coerceIn(-32768, 32767).toShort()
+            } else {
+                if (previouslyAudible) effects.reset()
+                buffer.fill(0)
+            }
+            previouslyAudible = allowed && volume > 0f
             if (!write(speaker, buffer)) return
 
             if (mic != null && localReady && routeReady && now - stableSince >= 1_000 && now >= nextSample) {

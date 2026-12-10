@@ -20,9 +20,15 @@ internal class RemoteMixer {
 
 internal class RemotePcm {
     private val ring = ShortArray(SAMPLE_RATE * 60 / 1_000)
+    private val block = ShortArray(SAMPLE_RATE / 100)
+    private val processor = VoiceProcessor()
     private var head = 0
     private var size = 0
     @Volatile var gain = 1f
+    @Volatile var active = true
+    @Volatile var preset = VoicePreset.DRY
+    private var audible = false
+    private var lastPreset = VoicePreset.DRY
 
     @Synchronized
     fun offer(data: ByteBuffer, bits: Int, rate: Int, channels: Int, frames: Int) {
@@ -45,14 +51,32 @@ internal class RemotePcm {
         }
     }
 
-    @Synchronized
     fun addTo(output: IntArray) {
-        val count = minOf(output.size, size)
+        drain(output.size)
         val level = gain
+        if (!active || level == 0f) {
+            if (audible) processor.reset()
+            audible = false
+            return
+        }
+        audible = true
+        val next = preset
+        if (next != lastPreset) {
+            processor.configure(VoiceEffects(next))
+            lastPreset = next
+        }
+        for (index in output.indices) output[index] +=
+            (processor.process(block[index] / 32_768f) * 32_768f * level).toInt()
+    }
+
+    @Synchronized
+    private fun drain(length: Int) {
+        val count = minOf(length, size)
         for (index in 0 until count) {
-            output[index] += (ring[head] * level).toInt()
+            block[index] = ring[head]
             head = (head + 1) % ring.size
         }
+        block.fill(0, count, length)
         size -= count
     }
 

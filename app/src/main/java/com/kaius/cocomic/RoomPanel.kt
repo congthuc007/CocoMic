@@ -52,7 +52,7 @@ internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean,
 
 @Composable
 internal fun RoomPanel(room: WirelessRoom, share: (String) -> Unit, admit: (String) -> Unit, kick: (String) -> Unit,
-    mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit) {
+    mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit, preset: (String, VoicePreset) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Phòng mic không dây", style = MaterialTheme.typography.titleMedium)
@@ -64,14 +64,14 @@ internal fun RoomPanel(room: WirelessRoom, share: (String) -> Unit, admit: (Stri
                 OutlinedButton(onClick = { share(link) }) { Text("Chia sẻ liên kết") }
                 if (room.mics.isEmpty()) Text("Đang chờ điện thoại khác vào phòng.")
             } else if (room.message == null) Text("Đang kết nối máy chủ…")
-            for (mic in room.mics) key(mic.id) { MicControls(mic, admit, kick, mute, gain) }
+            for (mic in room.mics) key(mic.id) { MicControls(mic, admit, kick, mute, gain, preset) }
         }
     }
 }
 
 @Composable
 private fun MicControls(mic: WirelessMic, admit: (String) -> Unit, kick: (String) -> Unit,
-    mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit) {
+    mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit, preset: (String, VoicePreset) -> Unit) {
     val pending = mic.connection == MicConnection.PENDING
     val status = when (mic.connection) {
         MicConnection.PENDING -> "Chờ chấp nhận"
@@ -86,6 +86,7 @@ private fun MicControls(mic: WirelessMic, admit: (String) -> Unit, kick: (String
         Text("Mức giọng $level%")
         Slider(level.toFloat(), { level = it.roundToInt() }, valueRange = 0f..100f,
             onValueChangeFinished = { gain(mic.id, level) })
+        PresetPicker(mic.preset, "Hiệu ứng mic") { preset(mic.id, it) }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (pending) Button(onClick = { admit(mic.id) }) { Text("Chấp nhận") }

@@ -40,6 +40,7 @@ internal data class WirelessMic(
     val active: Boolean = false,
     val gain: Int = 100,
     val muted: Boolean = false,
+    val preset: VoicePreset = VoicePreset.DRY,
 )
 
 internal data class WirelessRoom(
@@ -103,6 +104,13 @@ internal class RtcRoom(
     fun gain(id: String, percent: Int) = submit {
         val member = members[id] ?: return@submit
         level(member, member.info.copy(gain = percent.coerceIn(0, 100)))
+    }
+
+    fun preset(id: String, preset: VoicePreset) = submit {
+        val member = members[id] ?: return@submit
+        member.pcm.preset = preset
+        member.info = member.info.copy(preset = preset)
+        snapshot()
     }
 
     private fun level(member: Member, info: WirelessMic) {
@@ -307,6 +315,7 @@ internal class RtcRoom(
     private fun activity(member: Member, enabled: Boolean, connection: MicConnection = member.info.connection) {
         member.info = member.info.copy(active = enabled, connection = connection)
         member.receiving = enabled
+        member.pcm.active = enabled
         if (!enabled) member.pcm.clear()
     }
 
@@ -353,6 +362,7 @@ internal class RtcRoom(
     }
 
     private class Member(var info: WirelessMic, val pcm: RemotePcm) {
+        init { pcm.active = false }
         var peer: PeerConnection? = null
         var track: AudioTrack? = null
         var remoteDescription = false

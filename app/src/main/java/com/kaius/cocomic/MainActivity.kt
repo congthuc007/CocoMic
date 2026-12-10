@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
                         }
                         state.room?.let { room ->
                             RoomPanel(room, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
-                                { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain)
+                                { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset)
                         }
                         Button(
                             enabled = !pendingStart && state.session != Session.STOPPING,
@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             })
                         Text("Để âm lượng media thấp khi thử, rồi tăng dần nếu không hú.")
+                        if (running) EffectsPanel(state.effects) { startService(MicService.effects(this@MainActivity, it)) }
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Chẩn đoán âm thanh", style = MaterialTheme.typography.titleMedium)
@@ -242,6 +243,11 @@ class MainActivity : ComponentActivity() {
     private fun adjustPeerGain(id: String, gain: Int) {
         startService(MicService.command(this, MicService.PEER_GAIN)
             .putExtra(MicService.PEER, id).putExtra(MicService.PEER_GAIN, gain))
+    }
+
+    private fun setPeerPreset(id: String, preset: VoicePreset) {
+        startService(MicService.command(this, MicService.PEER_PRESET)
+            .putExtra(MicService.PEER, id).putExtra(MicService.PEER_PRESET, preset.name))
     }
 
     private fun shareRoom(link: String) {

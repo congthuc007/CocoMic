@@ -14,6 +14,8 @@ Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để
 
 Trong lúc phiên đang chạy, chọn **Hiện nút nổi khi hát** và cấp quyền hiển thị trên ứng dụng khác để mở bảng chỉnh nhanh khi dùng YouTube. Kéo nút đến vị trí thuận tay. Chạm nút để chỉnh mức giọng, tắt tiếng hoặc dừng phiên. Có thể quay lại CocoMic hoặc ẩn nút ngay từ bảng nổi.
 
+Mục **Hiệu ứng giọng hát** áp dụng lên phần giọng do CocoMic phát. Có thể chọn preset cho toàn phiên hoặc cho từng mic web. **Tùy chỉnh EQ và vang** có Echo, Reverb, Bass, Mid và Treble. Chế độ **Gốc** hữu ích khi đo độ trễ. **Giảm hú** thử phát hiện và giảm một âm cao kéo dài. Khi có hú, tắt tiếng và giảm âm lượng trước khi thử lại.
+
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
 
 Để thử điện thoại khác làm mic, xem [hướng dẫn máy chủ và phòng mic](docs/wireless-mic.md).
@@ -65,6 +67,7 @@ flowchart LR
 - `MicService` quản lý vòng đời phiên, thông báo, mức giọng, tắt tiếng và trạng thái chẩn đoán.
 - `MicEngine` thu và phát PCM 16-bit mono ở 48 kHz theo khối 10 ms. Engine ưu tiên mic tích hợp, đọc đầu ra thực tế và phát qua luồng media chung của Android.
 - `MicOutputGate` giữ giọng hát tắt tiếng khi thiết bị âm thanh đổi hoặc mất kết nối. Sau khi khôi phục đường âm thanh phù hợp, người hát chủ động bật tiếng lại.
+- `VoiceProcessor` xử lý lọc tần thấp, EQ, noise gate, compressor, echo, reverb và giới hạn biên độ. Chế độ giảm hú tùy chọn dùng bộ lọc notch cho tần số ổn định được phát hiện.
 - `Latency.kt` quy timestamp thu và phát về cùng vị trí mẫu PCM, lọc timestamp không hợp lệ và tính trung vị của tối đa 25 mẫu gần nhất trên đường âm thanh hiện tại.
 
 CocoMic giữ mẫu mic trong bộ nhớ để phát trực tiếp, không lưu bản ghi. YouTube tự phát nhạc trong ứng dụng chính thức. Điều khiển **Mức giọng hát** chỉ chỉnh mic, còn nút âm lượng của điện thoại chỉnh âm lượng media chung.
@@ -80,6 +83,7 @@ Build debug, lint và unit test cho phép tính độ trễ và xử lý đổi 
 | Mức giọng và điều khiển phiên | Kéo **Mức giọng hát** khi đang nói. Thử **Tắt tiếng**, **Bỏ tắt tiếng** và **Tắt mic** trong app và từ thông báo khi YouTube đang phát. | Mức giọng thay đổi trong lúc kéo. Tắt tiếng chỉ ngắt giọng hát. Dừng phiên giải phóng mic và gỡ thông báo. |
 | Mất loa Bluetooth | Tắt loa khi đang hát, sau đó kết nối và chọn lại loa. | CocoMic ngắt giọng khi đổi đường âm thanh. Có thể phát lại sau khi đúng đầu ra và nhấn **Bỏ tắt tiếng**. |
 | Điều khiển nổi | Cấp quyền, kéo nút tới mép, mở và thu gọn bảng khi YouTube đang phát, sau đó xoay máy nếu ứng dụng cho phép. | Bảng điều khiển nằm trong vùng màn hình, chỉnh được mức giọng và biến mất khi dừng phiên. |
+| Hiệu ứng | So sánh **Gốc** và **Karaoke** trên một mic, rồi đổi preset ở một kênh khi phòng có nhiều mic. | Nghe tiếng vang trên đúng kênh. Tắt tiếng hoặc dừng phiên sẽ ngắt giọng và phần vang. |
 
 Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường âm thanh, ước tính độ trễ và số lần AudioTrack thiếu mẫu (`underruns`). Ghi model điện thoại, phiên bản Android và model loa vào kết quả thử.
 

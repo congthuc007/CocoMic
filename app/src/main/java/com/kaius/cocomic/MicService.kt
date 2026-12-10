@@ -35,6 +35,7 @@ internal data class MicState(
     val message: String? = null,
     val room: WirelessRoom? = null,
     val overlay: Boolean = false,
+    val effects: VoiceEffects = VoiceEffects(),
 ) {
     val muted: Boolean get() = muteReason != MuteReason.NONE
 }
@@ -73,9 +74,10 @@ class MicService : Service() {
             STOP -> stopSession()
             MUTE, UNMUTE -> if (engine != null) muteSession(intent.action == MUTE) else stopSelf()
             GAIN -> if (engine != null) setGain(intent.getIntExtra(GAIN, DEFAULT_GAIN)) else stopSelf()
+            EFFECTS -> if (engine == null) stopSelf() else setEffects(intent)
             OVERLAY -> if (engine == null) stopSelf() else toggleOverlay()
             REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
-            ADMIT, KICK, PEER_MUTE, PEER_GAIN -> {
+            ADMIT, KICK, PEER_MUTE, PEER_GAIN, PEER_PRESET -> {
                 val peer = intent.getStringExtra(PEER)
                 val active = room
                 if (active != null && peer != null) {
@@ -84,6 +86,7 @@ class MicService : Service() {
                         KICK -> active.kick(peer)
                         PEER_MUTE -> active.mute(peer, intent.getBooleanExtra(PEER_MUTE, true))
                         PEER_GAIN -> active.gain(peer, intent.getIntExtra(PEER_GAIN, 100))
+                        PEER_PRESET -> active.preset(peer, parsePreset(intent.getStringExtra(PEER_PRESET)))
                     }
                 } else if (engine == null) stopSelf()
             }
@@ -176,6 +179,21 @@ class MicService : Service() {
         val gain = requested.coerceIn(0, 100)
         active.gainPercent = gain
         updateState(state.value.copy(gain = gain))
+    }
+
+    private fun setEffects(intent: Intent) {
+        val active = engine ?: return
+        val next = VoiceEffects(
+            preset = parsePreset(intent.getStringExtra("preset")),
+            echo = intent.getIntExtra("echo", 0).coerceIn(0, 70),
+            reverb = intent.getIntExtra("reverb", 0).coerceIn(0, 70),
+            bass = intent.getIntExtra("bass", 0).coerceIn(-6, 6),
+            mid = intent.getIntExtra("mid", 0).coerceIn(-6, 6),
+            treble = intent.getIntExtra("treble", 0).coerceIn(-6, 6),
+            feedbackGuard = intent.getBooleanExtra("feedback", false),
+        )
+        active.voiceEffects = next
+        updateState(state.value.copy(effects = next))
     }
 
     private fun toggleOverlay() {
@@ -287,6 +305,8 @@ class MicService : Service() {
         const val PEER = "peer"
         const val PEER_MUTE = "com.kaius.cocomic.PEER_MUTE"
         const val PEER_GAIN = "com.kaius.cocomic.PEER_GAIN"
+        const val PEER_PRESET = "com.kaius.cocomic.PEER_PRESET"
+        private const val EFFECTS = "com.kaius.cocomic.EFFECTS"
         const val ORIGIN = "origin"
         private const val LOCAL_IN_ROOM = "local_in_room"
         const val GAIN = "com.kaius.cocomic.GAIN"
@@ -298,6 +318,13 @@ class MicService : Service() {
         val current = state.asStateFlow()
 
         fun command(context: Context, action: String) = Intent(context, MicService::class.java).setAction(action)
+
+        fun effects(context: Context, effects: VoiceEffects): Intent = command(context, EFFECTS)
+            .putExtra("preset", effects.preset.name).putExtra("echo", effects.echo).putExtra("reverb", effects.reverb)
+            .putExtra("bass", effects.bass).putExtra("mid", effects.mid).putExtra("treble", effects.treble)
+            .putExtra("feedback", effects.feedbackGuard)
+
+        private fun parsePreset(name: String?) = VoicePreset.entries.firstOrNull { it.name == name } ?: VoicePreset.DRY
 
         // Reserve the session synchronously so a second tap cannot enqueue another start.
         fun start(context: Context, output: Output, gain: Int, origin: HttpUrl?, localInRoom: Boolean) {
