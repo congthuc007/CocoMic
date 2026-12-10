@@ -10,8 +10,9 @@ internal class RemoteMixer {
     fun add(id: String): RemotePcm = RemotePcm().also { channels = channels + (id to it) }
     fun remove(id: String) { channels = channels - id }
 
-    fun render(into: ShortArray) {
+    fun render(into: ShortArray, includeLocal: Boolean = false) {
         mix.fill(0)
+        if (includeLocal) for (index in into.indices) mix[index] = into[index].toInt()
         for (channel in channels.values) channel.addTo(mix)
         for (index in into.indices) into[index] = mix[index].coerceIn(-32768, 32767).toShort()
     }

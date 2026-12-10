@@ -38,6 +38,8 @@ internal data class WirelessMic(
     val name: String,
     val connection: MicConnection = MicConnection.PENDING,
     val active: Boolean = false,
+    val gain: Int = 100,
+    val muted: Boolean = false,
 )
 
 internal data class WirelessRoom(
@@ -58,6 +60,9 @@ internal class RtcRoom(
     private var socket: WebSocket? = null
     private var factory: PeerConnectionFactory? = null
     private var joinUrl: String? = null
+    private var roomId: String? = null
+    private var resume: String? = null
+    private var retries = 0
 
     fun start() = submit {
         try {
@@ -71,8 +76,7 @@ internal class RtcRoom(
             } finally {
                 module.release()
             }
-            val request = Request.Builder().url(origin.newBuilder().encodedPath("/ws").build()).build()
-            socket = HTTP.newWebSocket(request, listener)
+            connect()
         } catch (_: RuntimeException) {
             failRoom("Không khởi tạo được WebRTC trên thiết bị này.")
         } catch (_: LinkageError) {
@@ -91,6 +95,22 @@ internal class RtcRoom(
 
     fun kick(id: String) = submit { if (members.containsKey(id)) send("mic.kick", id) }
 
+    fun mute(id: String, muted: Boolean) = submit {
+        val member = members[id] ?: return@submit
+        level(member, member.info.copy(muted = muted))
+    }
+
+    fun gain(id: String, percent: Int) = submit {
+        val member = members[id] ?: return@submit
+        level(member, member.info.copy(gain = percent.coerceIn(0, 100)))
+    }
+
+    private fun level(member: Member, info: WirelessMic) {
+        member.info = info
+        member.pcm.gain = if (info.muted) 0f else info.gain / 100f
+        snapshot()
+    }
+
     fun close() {
         if (!closed.compareAndSet(false, true)) return
         worker.execute {
@@ -102,17 +122,26 @@ internal class RtcRoom(
         worker.shutdown()
     }
 
+    private fun connect() {
+        val request = Request.Builder().url(origin.newBuilder().encodedPath("/ws").build()).build()
+        socket = HTTP.newWebSocket(request, listener)
+    }
+
     private val listener = object : WebSocketListener() {
-        override fun onOpen(webSocket: WebSocket, response: Response) = submit { send("create") }
+        override fun onOpen(webSocket: WebSocket, response: Response) = submit {
+            if (socket !== webSocket) return@submit
+            if (resume == null) send("create") else send("room.resume", null, "room" to roomId, "resume" to resume)
+        }
         override fun onMessage(webSocket: WebSocket, text: String) = submit {
+            if (socket !== webSocket) return@submit
             runCatching { receive(JSONObject(text)) }.onFailure { failRoom("Lỗi dữ liệu kết nối phòng.") }
         }
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = submit {
-            if (joinUrl != null) failRoom("Phòng mic đã đóng.")
+            interrupted(webSocket)
         }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = submit {
-            failRoom("Mất kết nối máy chủ. Kiểm tra địa chỉ HTTPS và mạng.")
+            interrupted(webSocket)
         }
     }
 
@@ -122,17 +151,30 @@ internal class RtcRoom(
             "room.created" -> {
                 val code = msg.getString("room")
                 require(code.matches(ROOM_CODE))
+                roomId = code
+                resume = msg.getString("resume")
                 joinUrl = origin.newBuilder().fragment("room=$code").build().toString()
                 snapshot()
             }
+            "room.resumed" -> {
+                retries = 0
+                val peers = msg.getJSONArray("mics")
+                val ids = (0 until peers.length()).map { peers.getJSONObject(it).getString("peer") }.toSet()
+                for (missing in members.keys - ids) remove(missing)
+                for (index in 0 until peers.length()) {
+                    val info = peers.getJSONObject(index)
+                    val member = add(info.getString("peer"), info.getString("name")) ?: continue
+                    val connection = if (member.peer == null && info.getBoolean("admitted")) MicConnection.WAITING else member.info.connection
+                    activity(member, info.getBoolean("active"), connection)
+                }
+                snapshot()
+            }
             "mic.pending" -> {
-                if (id.isEmpty() || id in members || members.size >= 4) return
-                members[id] = Member(WirelessMic(id, msg.getString("name").take(24)), mixer.add(id))
+                add(id, msg.getString("name"))
                 snapshot()
             }
             "mic.left" -> {
-                members.remove(id)?.let(::disposePeer)
-                mixer.remove(id)
+                remove(id)
                 snapshot()
             }
             "rtc.offer" -> members[id]?.let { offer(it, msg.getString("sdp")) }
@@ -144,28 +186,30 @@ internal class RtcRoom(
                 Unit
             }
             "mic.status" -> members[id]?.let {
-                it.info = it.info.copy(active = msg.getBoolean("active"))
-                it.receiving = it.info.active
-                if (!it.info.active) it.pcm.clear()
+                activity(it, msg.getBoolean("active"))
                 snapshot()
             }
             "room.closed" -> failRoom("Phòng mic đã đóng.")
-            "error" -> if (joinUrl == null) failRoom("Máy chủ chưa tạo được phòng.")
+            "error" -> if (joinUrl == null || msg.optString("code") == "room_missing") failRoom("Máy chủ chưa tạo được hoặc phòng đã hết hạn.")
             else snapshot("Thao tác phòng chưa thành công.")
         }
     }
 
     private fun offer(member: Member, description: String) {
         val id = member.info.id
-        if (member.peer != null || member.info.connection != MicConnection.WAITING) return
-        val config = PeerConnection.RTCConfiguration(emptyList()).apply {
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
+        if (member.info.connection == MicConnection.PENDING || member.negotiating) return
+        val peer = member.peer ?: run {
+            val config = PeerConnection.RTCConfiguration(emptyList()).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+                tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
+            }
+            val created = factory?.createPeerConnection(config, observer(member)) ?: run { lost(member); return }
+            member.peer = created
+            created.setAudioRecording(false)
+            created
         }
-        val peer = factory?.createPeerConnection(config, observer(member))
-        if (peer == null) { lost(member); return }
-        member.peer = peer
-        peer.setAudioRecording(false)
+        member.negotiating = true
+        member.remoteDescription = false
         member.info = member.info.copy(connection = MicConnection.CONNECTING)
         snapshot()
         val observer = sdpObserver(member, onSet = {
@@ -173,7 +217,12 @@ internal class RtcRoom(
             member.ice.forEach(peer::addIceCandidate)
             member.ice.clear()
             peer.createAnswer(sdpObserver(member, onCreate = { answer ->
-                peer.setLocalDescription(sdpObserver(member, onSet = { send("rtc.answer", id, "sdp" to answer.description) }), answer)
+                peer.setLocalDescription(sdpObserver(member, onSet = {
+                    send("rtc.answer", id, "sdp" to answer.description)
+                    member.outgoingIce.forEach { sendCandidate(id, it) }
+                    member.outgoingIce.clear()
+                    member.negotiating = false
+                }), answer)
             }), MediaConstraints())
         })
         peer.setRemoteDescription(observer, SessionDescription(SessionDescription.Type.OFFER, description))
@@ -194,14 +243,13 @@ internal class RtcRoom(
                     member.info = member.info.copy(connection = MicConnection.CONNECTED)
                     snapshot()
                 }
-                PeerConnection.PeerConnectionState.FAILED -> { disposePeer(member); lost(member) }
-                PeerConnection.PeerConnectionState.DISCONNECTED -> lost(member)
+                PeerConnection.PeerConnectionState.FAILED, PeerConnection.PeerConnectionState.DISCONNECTED -> lost(member)
                 else -> Unit
             }
         }
         override fun onIceCandidate(candidate: IceCandidate) = memberEvent(member) {
-            send("rtc.ice", member.info.id, "candidate" to candidate.sdp,
-                "mid" to candidate.sdpMid, "index" to candidate.sdpMLineIndex)
+            if (member.negotiating && member.outgoingIce.size < 64) member.outgoingIce.add(candidate)
+            else sendCandidate(member.info.id, candidate)
         }
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
@@ -233,6 +281,10 @@ internal class RtcRoom(
         member.track = null
         member.peer?.dispose()
         member.peer = null
+        member.remoteDescription = false
+        member.negotiating = false
+        member.outgoingIce.clear()
+        member.ice.clear()
         member.pcm.clear()
     }
 
@@ -241,10 +293,45 @@ internal class RtcRoom(
         members.clear()
     }
 
+    private fun add(id: String, name: String): Member? {
+        members[id]?.let { return it }
+        if (!id.matches(ROOM_CODE) || members.size >= 4) return null
+        return Member(WirelessMic(id, name.take(24)), mixer.add(id)).also { members[id] = it }
+    }
+
+    private fun remove(id: String) {
+        members.remove(id)?.let(::disposePeer)
+        mixer.remove(id)
+    }
+
+    private fun activity(member: Member, enabled: Boolean, connection: MicConnection = member.info.connection) {
+        member.info = member.info.copy(active = enabled, connection = connection)
+        member.receiving = enabled
+        if (!enabled) member.pcm.clear()
+    }
+
+    private fun sendCandidate(id: String, candidate: IceCandidate) {
+        send("rtc.ice", id, "candidate" to candidate.sdp, "mid" to candidate.sdpMid, "index" to candidate.sdpMLineIndex)
+    }
+
+    private fun interrupted(webSocket: WebSocket) {
+        if (socket !== webSocket) return
+        socket = null
+        if (resume == null || retries >= 4) {
+            failRoom("Mất kết nối máy chủ. Kiểm tra địa chỉ HTTPS và mạng.")
+            return
+        }
+        snapshot("Đang kết nối lại máy chủ…")
+        val delay = 1L shl retries++
+        worker.schedule({ if (!closed.get() && socket == null) connect() }, delay, TimeUnit.SECONDS)
+    }
+
     private fun failRoom(message: String) {
         joinUrl = null
         clearMembers()
-        socket?.cancel()
+        val failed = socket
+        socket = null
+        failed?.cancel()
         snapshot(message)
     }
 
@@ -269,7 +356,9 @@ internal class RtcRoom(
         var peer: PeerConnection? = null
         var track: AudioTrack? = null
         var remoteDescription = false
+        var negotiating = false
         val ice = mutableListOf<IceCandidate>()
+        val outgoingIce = mutableListOf<IceCandidate>()
         @Volatile var receiving = false
         val sink = AudioTrackSink { data, bits, rate, channels, frames, _ ->
             if (receiving) pcm.offer(data, bits, rate, channels, frames)

@@ -8,6 +8,18 @@ test('browser mic signals a real audio sender and stops capture on mute', { time
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   t.after(() => browser.close());
   const mic = await browser.newPage();
+  await mic.addInitScript(() => {
+    const Socket = window.WebSocket;
+    window.WebSocket = class extends Socket {
+      constructor(url) { super(url); window.testSocket = this; }
+    };
+    const getMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (...args) => {
+      const stream = await getMedia(...args);
+      window.testTrack = stream.getAudioTracks()[0];
+      return stream;
+    };
+  });
   const receiver = await browser.newPage();
   await receiver.goto(origin);
   const host = await connect();
@@ -41,7 +53,12 @@ test('browser mic signals a real audio sender and stops capture on mute', { time
     return [...reports.values()].some((r) => r.type === 'inbound-rtp' && r.kind === 'audio' && r.bytesReceived > 0);
   });
   assert.equal((await host.next('mic.status')).active, true);
+  await mic.evaluate(() => window.testSocket.close(4001, 'test reconnect'));
+  assert.equal((await host.next('mic.status')).active, true);
+  await mic.getByText('Mic đang phát.').waitFor();
+  assert.equal(await mic.evaluate(() => window.testTrack.readyState), 'live');
   await mic.getByRole('button', { name: 'Tắt mic' }).click();
+  assert.equal(await mic.evaluate(() => window.testTrack.readyState), 'ended');
   assert.equal((await host.next('mic.status')).active, false);
   host.send({ type: 'room.close' });
   await mic.getByText('Máy chính đã đóng phòng.').waitFor();

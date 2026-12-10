@@ -85,10 +85,16 @@ class MicService : Service() {
                 updateState(state.value.copy(gain = gain))
             } ?: stopSelf()
             REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
-            ADMIT, KICK -> {
+            ADMIT, KICK, PEER_MUTE, PEER_GAIN -> {
                 val peer = intent.getStringExtra(PEER)
-                if (room != null && peer != null) {
-                    if (intent.action == ADMIT) room?.admit(peer) else room?.kick(peer)
+                val active = room
+                if (active != null && peer != null) {
+                    when (intent.action) {
+                        ADMIT -> active.admit(peer)
+                        KICK -> active.kick(peer)
+                        PEER_MUTE -> active.mute(peer, intent.getBooleanExtra(PEER_MUTE, true))
+                        PEER_GAIN -> active.gain(peer, intent.getIntExtra(PEER_GAIN, 100))
+                    }
                 } else if (engine == null) stopSelf()
             }
             else -> stopSelf()
@@ -101,18 +107,19 @@ class MicService : Service() {
         val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
         val origin = intent.getStringExtra(ORIGIN)?.let(::signalingOrigin)
         val remote = if (origin != null) RemoteMixer() else null
+        val captureLocal = remote == null || intent.getBooleanExtra(LOCAL_IN_ROOM, false)
         val starting = MicState(session = Session.STARTING, output = output, gain = gain,
             room = if (remote != null) WirelessRoom() else null)
         state.value = starting
         try {
             if (Build.VERSION.SDK_INT >= 30) {
                 val type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
-                    (if (remote == null) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
+                    (if (captureLocal) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE else 0)
                 startForeground(NOTIFICATION_ID, notification(starting), type)
             } else {
                 startForeground(NOTIFICATION_ID, notification(starting))
             }
-            engine = MicEngine(getSystemService(AudioManager::class.java), output, remote, ::onDiagnostics, ::onFinished)
+            engine = MicEngine(getSystemService(AudioManager::class.java), output, remote, captureLocal, ::onDiagnostics, ::onFinished)
                 .also { it.gainPercent = gain }
             engine?.start()
             if (origin != null && remote != null) {
@@ -230,7 +237,10 @@ class MicService : Service() {
         const val ADMIT = "com.kaius.cocomic.ADMIT"
         const val KICK = "com.kaius.cocomic.KICK"
         const val PEER = "peer"
+        const val PEER_MUTE = "com.kaius.cocomic.PEER_MUTE"
+        const val PEER_GAIN = "com.kaius.cocomic.PEER_GAIN"
         const val ORIGIN = "origin"
+        private const val LOCAL_IN_ROOM = "local_in_room"
         const val GAIN = "com.kaius.cocomic.GAIN"
         const val ROUTE = "route"
         private const val CHANNEL = "mic"
@@ -241,14 +251,14 @@ class MicService : Service() {
         fun command(context: Context, action: String) = Intent(context, MicService::class.java).setAction(action)
 
         // Reserve the session synchronously so a second tap cannot enqueue another start.
-        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl? = null) {
+        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl?, localInRoom: Boolean) {
             if (state.value.session != Session.IDLE) return
             val previous = state.value
             state.value = MicState(session = Session.STARTING, output = output, gain = gain,
                 room = if (origin != null) WirelessRoom() else null)
             try {
                 context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain)
-                    .putExtra(ORIGIN, origin?.toString()))
+                    .putExtra(ORIGIN, origin?.toString()).putExtra(LOCAL_IN_ROOM, localInRoom))
             } catch (error: RuntimeException) {
                 state.value = previous
                 throw error

@@ -11,7 +11,7 @@ const assets = new Map([
 ]);
 const token = () => randomBytes(12).toString('base64url');
 
-export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000 } = {}) {
+export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000, reconnectMs = 25_000 } = {}) {
   const rooms = new Map();
   const server = createServer(async (request, response) => {
     const path = request.url.split('?')[0];
@@ -33,18 +33,23 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
   });
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
   const send = (ws, message) => {
-    if (ws.readyState !== WebSocket.OPEN) return;
+    if (ws?.readyState !== WebSocket.OPEN) return;
     if (ws.bufferedAmount > 128 * 1024) return ws.terminate();
     ws.send(JSON.stringify(message));
   };
   const fail = (ws, code) => send(ws, { type: 'error', code });
+  const describe = (mic) => ({ peer: mic.id, name: mic.name, admitted: mic.admitted, active: mic.active });
+  const removeMic = (room, mic) => {
+    room.mics.delete(mic.id);
+    send(room.host, { type: 'mic.left', peer: mic.id });
+  };
   const closeRoom = (room) => {
     rooms.delete(room.id);
     send(room.host, { type: 'room.closed' });
-    room.host.close(1000, 'room ended');
+    room.host?.close(1000, 'room ended');
     for (const mic of room.mics.values()) {
       send(mic.ws, { type: 'room.closed' });
-      mic.ws.close(1000, 'room ended');
+      mic.ws?.close(1000, 'room ended');
     }
     room.mics.clear();
   };
@@ -77,8 +82,13 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
       clearTimeout(handshake);
       clearInterval(ping);
       if (!room || !rooms.has(room.id)) return;
-      if (!member) closeRoom(room);
-      else if (room.mics.delete(member.id)) send(room.host, { type: 'mic.left', peer: member.id });
+      if (!member && room.host === ws) {
+        room.host = null;
+        room.reconnectUntil = Date.now() + reconnectMs;
+      } else if (member?.ws === ws && room.mics.has(member.id)) {
+        member.ws = null;
+        member.reconnectUntil = Date.now() + reconnectMs;
+      }
     });
     ws.on('message', (bytes, binary) => {
       const now = Date.now();
@@ -91,22 +101,45 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
       if (!room) {
         if (msg.type === 'create') {
           if (rooms.size >= 24) return fail(ws, 'capacity');
-          room = { id: token(), host: ws, mics: new Map(), expires: now + roomLifetimeMs };
+          room = { id: token(), resume: token(), host: ws, mics: new Map(), expires: now + roomLifetimeMs };
           rooms.set(room.id, room);
-          return send(ws, { type: 'room.created', room: room.id });
+          return send(ws, { type: 'room.created', room: room.id, resume: room.resume });
+        }
+        if (msg.type === 'room.resume' || msg.type === 'mic.resume') {
+          const target = rooms.get(msg.room);
+          if (!target || target.expires <= now || (!target.host && target.reconnectUntil <= now)) return fail(ws, 'room_missing');
+          if (msg.type === 'room.resume') {
+            if (msg.resume !== target.resume) return fail(ws, 'room_missing');
+            const previous = target.host;
+            room = target;
+            room.host = ws;
+            previous?.close(1000, 'replaced');
+            return send(ws, { type: 'room.resumed', room: room.id, mics: [...room.mics.values()].map(describe) });
+          }
+          const mic = target.mics.get(msg.peer);
+          if (!mic || mic.resume !== msg.resume || (!mic.ws && mic.reconnectUntil <= now)) return fail(ws, 'room_missing');
+          const previous = mic.ws;
+          member = mic;
+          room = target;
+          member.ws = ws;
+          previous?.close(1000, 'replaced');
+          return send(ws, { type: 'mic.resumed', admitted: member.admitted });
         }
         if (msg.type !== 'join' || typeof msg.room !== 'string' || typeof msg.name !== 'string') return fail(ws, 'bad_message');
         const target = rooms.get(msg.room);
-        if (!target || target.expires <= now) return fail(ws, 'room_missing');
+        if (!target || target.expires <= now || (!target.host && target.reconnectUntil <= now)) return fail(ws, 'room_missing');
+        if (!target.host) return fail(ws, 'host_offline');
         if (target.mics.size >= maxMics) return fail(ws, 'room_full');
-        member = { id: token(), ws, admitted: false };
+        member = { id: token(), resume: token(), ws, name: msg.name.trim().slice(0, 24) || 'Mic', admitted: false, active: false };
         room = target;
         room.mics.set(member.id, member);
-        send(ws, { type: 'room.waiting' });
-        return send(room.host, { type: 'mic.pending', peer: member.id, name: msg.name.trim().slice(0, 24) || 'Mic' });
+        send(ws, { type: 'room.waiting', peer: member.id, resume: member.resume });
+        return send(room.host, { type: 'mic.pending', peer: member.id, name: member.name });
       }
 
+      if ((member ? member.ws : room.host) !== ws) return;
       if (!member && msg.type === 'room.close') return closeRoom(room);
+      if (member && msg.type === 'mic.leave') return removeMic(room, member);
       const peer = member ?? room.mics.get(msg.peer);
       if (!peer) return fail(ws, 'peer_missing');
       if (!member && msg.type === 'mic.admit') {
@@ -116,7 +149,8 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
       }
       if (!member && msg.type === 'mic.kick') {
         send(peer.ws, { type: 'mic.removed' });
-        return peer.ws.close(1000, 'removed');
+        peer.ws?.close(1000, 'removed');
+        return removeMic(room, peer);
       }
       if (!peer.admitted) return fail(ws, 'awaiting_admission');
       const allowed = member ? ['rtc.offer', 'rtc.ice', 'mic.status'] : ['rtc.answer', 'rtc.ice'];
@@ -126,14 +160,26 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
         !Number.isInteger(msg.index) || msg.index < 0 || msg.index > 16)) return fail(ws, 'bad_message');
       if (['rtc.offer', 'rtc.answer'].includes(msg.type) &&
         (typeof msg.sdp !== 'string' || msg.sdp.length > 24 * 1024)) return fail(ws, 'bad_message');
-      if (msg.type === 'mic.status' && typeof msg.active !== 'boolean') return fail(ws, 'bad_message');
-      send(member ? room.host : peer.ws, { type: msg.type, peer: peer.id, sdp: msg.sdp,
+      if (msg.type === 'mic.status') {
+        if (typeof msg.active !== 'boolean') return fail(ws, 'bad_message');
+        peer.active = msg.active;
+      }
+      const recipient = member ? room.host : peer.ws;
+      if (!recipient && msg.type === 'rtc.offer') return fail(ws, 'peer_offline');
+      send(recipient, { type: msg.type, peer: peer.id, sdp: msg.sdp,
         candidate: msg.candidate, mid: msg.mid, index: msg.index, active: msg.active });
     });
   });
   const expiry = setInterval(() => {
-    for (const room of rooms.values()) if (room.expires <= Date.now()) closeRoom(room);
-  }, 1_000);
+    const now = Date.now();
+    for (const room of rooms.values()) {
+      if (room.expires <= now || (!room.host && room.reconnectUntil <= now)) {
+        closeRoom(room);
+        continue;
+      }
+      for (const mic of room.mics.values()) if (!mic.ws && mic.reconnectUntil <= now) removeMic(room, mic);
+    }
+  }, Math.max(25, Math.min(1_000, reconnectMs)));
   server.on('close', () => clearInterval(expiry));
   return { server, close() {
     for (const room of rooms.values()) closeRoom(room);

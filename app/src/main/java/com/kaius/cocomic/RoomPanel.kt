@@ -1,64 +1,106 @@
 package com.kaius.cocomic
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlin.math.roundToInt
 
 @Composable
-internal fun RoomSetup(address: String, enabled: Boolean, onAddress: (String) -> Unit, onCreate: () -> Unit) {
+internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean, onAddress: (String) -> Unit,
+    onLocal: (Boolean) -> Unit, onCreate: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Mic không dây", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(address, onAddress, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Máy chủ HTTPS") }, enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = includeLocal, onCheckedChange = onLocal, enabled = enabled)
+                Text("Dùng thêm mic máy chính")
+            }
             Button(onClick = onCreate, enabled = enabled && address.isNotBlank()) { Text("Tạo phòng") }
         }
     }
 }
 
 @Composable
-internal fun RoomPanel(room: WirelessRoom, share: (String) -> Unit, admit: (String) -> Unit, kick: (String) -> Unit) {
+internal fun RoomPanel(room: WirelessRoom, share: (String) -> Unit, admit: (String) -> Unit, kick: (String) -> Unit,
+    mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Phòng mic không dây", style = MaterialTheme.typography.titleMedium)
             room.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val link = room.joinUrl
             if (link != null) {
+                val qr = remember(link) { runCatching { createRoomQr(link) }.getOrNull() }
+                if (qr != null) Image(qr, contentDescription = "Mã QR vào phòng CocoMic", Modifier.size(184.dp))
                 OutlinedButton(onClick = { share(link) }) { Text("Chia sẻ liên kết") }
                 if (room.mics.isEmpty()) Text("Đang chờ điện thoại khác vào phòng.")
             } else if (room.message == null) Text("Đang kết nối máy chủ…")
-            for (mic in room.mics) {
-                val status = when (mic.connection) {
-                    MicConnection.PENDING -> "Chờ chấp nhận"
-                    MicConnection.WAITING -> "Chờ bật mic"
-                    MicConnection.CONNECTING -> "Đang nối mic"
-                    MicConnection.CONNECTED -> if (mic.active) "Đang phát" else "Mic đang tắt"
-                    MicConnection.LOST -> "Mất kết nối"
-                }
-                Text("${mic.name} · $status")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (mic.connection == MicConnection.PENDING) {
-                        Button(onClick = { admit(mic.id) }) { Text("Chấp nhận") }
-                    }
-                    OutlinedButton(onClick = { kick(mic.id) }) {
-                        Text(if (mic.connection == MicConnection.PENDING) "Từ chối" else "Ngắt mic")
-                    }
-                }
-            }
+            for (mic in room.mics) key(mic.id) { MicControls(mic, admit, kick, mute, gain) }
         }
     }
+}
+
+@Composable
+private fun MicControls(mic: WirelessMic, admit: (String) -> Unit, kick: (String) -> Unit,
+    mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit) {
+    val pending = mic.connection == MicConnection.PENDING
+    val status = when (mic.connection) {
+        MicConnection.PENDING -> "Chờ chấp nhận"
+        MicConnection.WAITING -> "Chờ bật mic"
+        MicConnection.CONNECTING -> "Đang nối mic"
+        MicConnection.CONNECTED -> if (mic.muted || !mic.active) "Mic đang tắt tiếng" else "Đang phát"
+        MicConnection.LOST -> "Mất đường truyền"
+    }
+    Text("${mic.name} · $status", style = MaterialTheme.typography.titleSmall)
+    if (!pending) {
+        var level by remember(mic.gain) { mutableIntStateOf(mic.gain) }
+        Text("Mức giọng $level%")
+        Slider(level.toFloat(), { level = it.roundToInt() }, valueRange = 0f..100f,
+            onValueChangeFinished = { gain(mic.id, level) })
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (pending) Button(onClick = { admit(mic.id) }) { Text("Chấp nhận") }
+        else OutlinedButton(onClick = { mute(mic.id, !mic.muted) }) {
+            Text(if (mic.muted) "Bỏ tắt tiếng" else "Tắt tiếng")
+        }
+        OutlinedButton(onClick = { kick(mic.id) }) { Text(if (pending) "Từ chối" else "Ngắt mic") }
+    }
+}
+
+private fun createRoomQr(link: String): androidx.compose.ui.graphics.ImageBitmap {
+    val size = 300
+    val code = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, size, size)
+    val pixels = IntArray(size * size) { index ->
+        if (code[index % size, index / size]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+    }
+    return Bitmap.createBitmap(pixels, size, size, Bitmap.Config.ARGB_8888).asImageBitmap()
 }

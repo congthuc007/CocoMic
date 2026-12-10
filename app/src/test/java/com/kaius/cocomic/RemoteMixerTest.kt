@@ -43,6 +43,17 @@ class RemoteMixerTest {
         assertArrayEquals(ShortArray(2), block)
     }
 
+    @Test fun `keeps local audio and applies each remote gain independently`() {
+        val mixer = RemoteMixer()
+        val one = mixer.add("one").apply { gain = 0.5f }
+        val two = mixer.add("two").apply { gain = 0f }
+        one.offer(buffer(200, -200), 16, 48_000, 1, 2)
+        two.offer(buffer(700, 700), 16, 48_000, 1, 2)
+        val block = shortArrayOf(400, 400)
+        mixer.render(block, includeLocal = true)
+        assertArrayEquals(shortArrayOf(500, 300), block)
+    }
+
     @Test fun `requires a clean HTTPS origin for signaling`() {
         assertNotNull(signalingOrigin(" https://example.com:8443/ "))
         assertNull(signalingOrigin("http://example.com"))

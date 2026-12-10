@@ -1,6 +1,6 @@
 # CocoMic
 
-CocoMic biến điện thoại Android thành máy karaoke. **Phase 0 (`v0.1.0`)** dùng mic tích hợp của máy chính, mở nhạc trong ứng dụng YouTube và phát giọng hát qua cùng đường media của Android. **Phase 1** bổ sung điều chỉnh mức giọng tức thời, điều khiển tắt tiếng từ thông báo và xử lý khi đường âm thanh thay đổi. **Phase 2** thêm phòng mic qua Safari hoặc Chrome với máy chủ HTTPS. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
+CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mic tích hợp hoặc nhận mic từ tối đa bốn điện thoại mở Safari hoặc Chrome. Người hát vào phòng bằng QR, còn máy chính chỉnh từng mic và phát giọng qua cùng đầu ra media với YouTube. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
 ## Dùng trên Android
 
@@ -105,10 +105,10 @@ Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu kh
 
 ## Lộ trình
 
-1. Xác nhận Phase 0 và điều khiển phiên Phase 1 trên Android với loa máy, loa Bluetooth và YouTube.
-2. Thêm một mic từ Safari hoặc Chrome qua WebRTC và HTTPS, cùng quy trình vào phòng bằng QR.
-3. Thử nhiều mic, chỉnh từng kênh và khôi phục phiên khi mất kết nối.
-4. Thêm bảng điều khiển nổi và hiệu ứng sau khi kiểm chứng đường âm thanh cơ bản.
+1. **Phase 0 và 1.** Mic tích hợp, điều khiển phiên qua thông báo và kiểm tra đầu ra media.
+2. **Phase 2.** Mic trình duyệt qua WebRTC và HTTPS.
+3. **Phase 3.** Tối đa bốn mic, mã QR, điều khiển từng kênh và khôi phục phiên.
+4. **Phase 4 và 5.** Bảng điều khiển nổi và hiệu ứng.
 
 Xem [hồ sơ thiết kế kỹ thuật](Pocket_Karaoke.pdf) để đọc kiến trúc đầy đủ và tiêu chí nghiệm thu. Tài liệu dùng tên **Pocket Karaoke** trong giai đoạn thiết kế.
 

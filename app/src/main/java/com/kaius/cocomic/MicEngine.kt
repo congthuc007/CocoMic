@@ -39,6 +39,7 @@ internal class MicEngine(
     private val audioManager: AudioManager,
     private val output: Output,
     private val remote: RemoteMixer?,
+    private val captureLocal: Boolean,
     private val publish: (Diagnostics) -> Unit,
     private val finished: (String?) -> Unit,
 ) {
@@ -59,7 +60,7 @@ internal class MicEngine(
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
             val outputBuffer = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, PCM)
             check(outputBuffer > 0) { "Thiết bị không hỗ trợ đầu ra 48 kHz." }
-            if (remote == null) {
+            if (captureLocal) {
                 val inputBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, PCM)
                 check(inputBuffer > 0) { "Thiết bị không hỗ trợ mic 48 kHz." }
                 val mic = AudioRecord.Builder()
@@ -127,12 +128,13 @@ internal class MicEngine(
         var latency: LatencyStats? = null
         while (running.get()) {
             if (mic != null && !fill(mic, buffer)) return
-            remote?.render(buffer)
             val inputDevice = mic?.routedDevice
+            val localReady = inputDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
+            remote?.render(buffer, includeLocal = localReady)
             val outputDevice = speaker.routedDevice
-            val routeReady = (mic == null || inputDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) && output.matches(outputDevice)
+            val routeReady = (remote != null || localReady) && output.matches(outputDevice)
             val deviceChanged = inputId != inputDevice?.id || outputId != outputDevice?.id
-            val interrupted = outputGate.updateRoute(routeReady, deviceChanged)
+            val interrupted = outputGate.updateRoute(routeReady, if (remote == null) deviceChanged else outputId != outputDevice?.id)
             val now = SystemClock.elapsedRealtime()
             if (deviceChanged) {
                 inputId = inputDevice?.id
@@ -154,7 +156,7 @@ internal class MicEngine(
             if (!allowed) buffer.fill(0)
             if (!write(speaker, buffer)) return
 
-            if (mic != null && routeReady && now - stableSince >= 1_000 && now >= nextSample) {
+            if (mic != null && localReady && routeReady && now - stableSince >= 1_000 && now >= nextSample) {
                 val previousFrame = lastOutputFrame
                 nextSample = now + 1_000
                 if (speaker.getTimestamp(outputClock) && outputClock.framePosition > previousFrame) {
@@ -173,7 +175,7 @@ internal class MicEngine(
 
             if (deviceChanged || interrupted || now >= nextPublish) {
                 val diagnostics = Diagnostics(
-                    input = if (remote != null) "Mic WebRTC" else inputDevice?.let {
+                    input = if (remote != null) (if (localReady) "Mic máy và WebRTC" else "Mic WebRTC") else inputDevice?.let {
                         if (it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) "Mic máy" else it.productName.toString()
                     },
                     output = outputDevice?.let { if (Output.SPEAKER.matches(it)) "Loa máy" else it.productName.toString() },
