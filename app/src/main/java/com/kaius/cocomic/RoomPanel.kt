@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
@@ -42,8 +44,11 @@ internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean,
             OutlinedTextField(address, onAddress, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Máy chủ HTTPS") }, enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = includeLocal, onCheckedChange = onLocal, enabled = enabled)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
+                .toggleable(value = includeLocal, enabled = enabled, role = Role.Checkbox, onValueChange = onLocal)
+                .padding(vertical = 8.dp)) {
+                Checkbox(checked = includeLocal, onCheckedChange = null, enabled = enabled,
+                    modifier = Modifier.padding(end = 10.dp))
                 Text("Dùng thêm mic máy chính")
             }
             Button(onClick = onCreate, enabled = enabled && address.isNotBlank()) { Text("Tạo phòng") }

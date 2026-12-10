@@ -3,6 +3,7 @@ package com.kaius.cocomic
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import org.junit.Assume.assumeTrue
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -41,7 +44,10 @@ class CocoMicSmokeTest {
     @Test fun wirelessFromBrowser() {
         val endpoint = InstrumentationRegistry.getArguments().getString("cocomicLoopback")
         assumeTrue("Use the Node browser harness for the wireless smoke test", !endpoint.isNullOrBlank())
+        val includeHost = InstrumentationRegistry.getArguments().getString("cocomicIncludeHost") == "true"
+        val hold = InstrumentationRegistry.getArguments().getString("cocomicHoldSeconds")?.toIntOrNull()?.coerceIn(0, 300) ?: 0
         ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(requireNotNull(endpoint))
+        if (includeHost) ui.onNodeWithText("Dùng thêm mic máy chính").performScrollTo().performClick()
         ui.onNodeWithText("Tạo phòng").performScrollTo().performClick()
         ui.waitUntil(15_000) { MicService.current.value.room?.joinUrl != null }
         val link = requireNotNull(MicService.current.value.room?.joinUrl)
@@ -55,12 +61,24 @@ class CocoMicSmokeTest {
             }
             ui.onAllNodesWithText("Chấp nhận")[0].performScrollTo().performClick()
         }
-        ui.waitUntil(25_000) {
-            val state = MicService.current.value
-            state.diagnostics.routeReady && state.diagnostics.inputPeak > 0.003f &&
-                state.room?.mics?.count { it.active && it.connection == MicConnection.CONNECTED } == 2
+        ui.waitUntil(25_000) { wirelessAudioReady() && MicService.current.value.diagnostics.inputPeak > 0.003f }
+        assertEquals(includeHost, MicService.current.value.diagnostics.hasLocalInput)
+        var audibleAt = SystemClock.elapsedRealtime()
+        repeat(hold * 5) {
+            SystemClock.sleep(200)
+            val info = MicService.current.value.diagnostics
+            assertTrue("Both web mics and the selected output should stay active", wirelessAudioReady())
+            assertEquals(includeHost, info.hasLocalInput)
+            val now = SystemClock.elapsedRealtime()
+            if (info.inputPeak > 0.003f) audibleAt = now
+            assertTrue("There should be a measurable PCM signal at least every five seconds", now - audibleAt < 5_000)
         }
         stop("Đóng phòng")
+    }
+
+    private fun wirelessAudioReady(): Boolean {
+        val state = MicService.current.value
+        return state.diagnostics.routeReady && state.room?.mics?.count { it.active && it.connection == MicConnection.CONNECTED } == 2
     }
 
     private fun stop(label: String) {

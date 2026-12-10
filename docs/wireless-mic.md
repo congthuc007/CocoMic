@@ -13,11 +13,26 @@ npm run test:browser
 npm start
 ```
 
-Máy chủ mặc định lắng nghe ở `http://127.0.0.1:8080`. Bài test trình duyệt tự tạo phòng, cấp quyền cho mic giả lập, kiểm tra luồng RTP ở đầu nhận và dừng mic. Địa chỉ localhost dùng cho bài test chạy trên cùng máy. Điện thoại thật cần tên miền HTTPS có chứng chỉ tin cậy.
+Máy chủ mặc định lắng nghe ở `http://127.0.0.1:8080`. Bài test trình duyệt tự tạo phòng, cấp quyền cho mic giả lập, kiểm tra luồng RTP ở đầu nhận và dừng mic. Địa chỉ localhost dùng cho bài test chạy trên cùng máy. Điện thoại thật cần địa chỉ HTTPS có chứng chỉ tin cậy.
 
 Để thử **APK debug** bằng máy ảo Android, chạy `adb reverse tcp:8080 tcp:8080`, nhập `http://127.0.0.1:8080` trong app. Mở liên kết phòng trên trình duyệt của máy chạy Node. Bản release yêu cầu HTTPS.
 
-## Chạy HTTPS cho điện thoại thật
+## Thử APK debug qua Wi-Fi LAN
+
+Cần Node.js 22 trở lên và OpenSSL. Trên Windows, lệnh tự tìm OpenSSL của Git for Windows nếu có. Chạy ở thư mục gốc và thay `192.168.1.54` bằng IPv4 của máy tính trên Wi-Fi mà các điện thoại cùng dùng.
+
+```powershell
+npm --prefix signaling-server ci
+npm --prefix signaling-server run start:lan -- --address 192.168.1.54
+```
+
+Lệnh in địa chỉ HTTPS và đường dẫn tới file công khai `CocoMic-Local-CA.cer`. Giữ cửa sổ máy chủ mở trong lúc thử. Máy chủ chỉ lắng nghe ở địa chỉ LAN đã chọn. Nếu điện thoại truy cập không được, kiểm tra Windows Firewall và tính năng cách ly thiết bị của Wi-Fi.
+
+1. Dùng file `CocoMic-Local-CA.cer` do máy tính thử tạo để cài CA trên các điện thoại thử. Khóa `.key` ở lại máy tính. Trên Android, tìm **Cài đặt chứng chỉ CA** trong Cài đặt. APK debug dùng kho chứng chỉ người dùng của Android.
+2. Trên iPhone, cài file chứng chỉ rồi vào **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận** và bật tin cậy cho **CocoMic Local Development CA**. Sau buổi thử, có thể gỡ CA khỏi các thiết bị đã cài. [Hướng dẫn chứng chỉ của Apple](https://support.apple.com/en-us/102390)
+3. Nhập địa chỉ in ra vào CocoMic trên Android, tạo phòng rồi quét QR bằng điện thoại còn lại. Khi cần thử với người dùng khác, dùng máy chủ tên miền có chứng chỉ công khai theo mục bên dưới.
+
+## Chạy HTTPS với tên miền công khai
 
 Trên máy chủ có Docker Compose, trỏ DNS của tên miền vào máy chủ và mở cổng TCP 80, 443. Sao chép `.env.example` thành `.env`, sửa `COCOMIC_DOMAIN` thành tên miền của máy chủ rồi chạy ở thư mục gốc.
 

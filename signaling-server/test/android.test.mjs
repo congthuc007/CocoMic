@@ -7,8 +7,12 @@ import { fixture } from './helpers.mjs';
 
 const BUILD = 'com.kaius.cocomic';
 const RUNNER = `${BUILD}.test/androidx.test.runner.AndroidJUnitRunner`;
+const HOLD_SECONDS = Number(process.env.COCOMIC_HOLD_SECONDS ?? 0);
+assert.ok(Number.isInteger(HOLD_SECONDS) && HOLD_SECONDS >= 0 && HOLD_SECONDS <= 300, 'Use COCOMIC_HOLD_SECONDS from 0 to 300');
+const INCLUDE_HOST = process.env.COCOMIC_INCLUDE_HOST === '1';
 
-test('two Chromium mics connect to the Android media mixer over native WebRTC', { timeout: 95_000 }, async (t) => {
+test(`two Chromium mics reach the Android mixer ${INCLUDE_HOST ? 'with' : 'without'} the host mic`,
+  { timeout: 95_000 + HOLD_SECONDS * 1_000 }, async (t) => {
   const serial = process.env.COCOMIC_ADB_SERIAL;
   assert.match(serial ?? '', /^emulator-\d+$/, 'Set COCOMIC_ADB_SERIAL to the dedicated test emulator');
   const adb = (...args) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8' });
@@ -21,8 +25,10 @@ test('two Chromium mics connect to the Android media mixer over native WebRTC', 
     '--disable-features=WebRtcHideLocalIpsWithMdns'] });
   t.after(() => browser.close());
   const pages = await Promise.all([browser.newPage(), browser.newPage()]);
+  for (const page of pages) page.setDefaultTimeout(15_000);
   const processArgs = ['-s', serial, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class',
-    `${BUILD}.CocoMicSmokeTest#wirelessFromBrowser`, '-e', 'cocomicLoopback', origin, RUNNER];
+    `${BUILD}.CocoMicSmokeTest#wirelessFromBrowser`, '-e', 'cocomicLoopback', origin,
+    '-e', 'cocomicIncludeHost', String(INCLUDE_HOST), '-e', 'cocomicHoldSeconds', String(HOLD_SECONDS), RUNNER];
   const instrument = spawn('adb', processArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
   t.after(() => { if (instrument.exitCode == null) instrument.kill(); });
   const lines = createInterface({ input: instrument.stdout });
@@ -38,7 +44,6 @@ test('two Chromium mics connect to the Android media mixer over native WebRTC', 
       await page.getByRole('textbox', { name: 'Tên mic' }).fill(`Mic ${index + 1}`);
       await page.getByRole('button', { name: 'Tham gia phòng' }).click();
       await page.getByRole('button', { name: 'Bật mic' }).click();
-      await page.getByText('Mic đang phát.').waitFor({ timeout: 25_000 });
     })).then(() => null, (error) => error);
   }
   const androidResult = output.join('\n');

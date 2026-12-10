@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -11,9 +12,9 @@ const assets = new Map([
 ]);
 const token = () => randomBytes(12).toString('base64url');
 
-export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000, reconnectMs = 25_000 } = {}) {
+export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000, reconnectMs = 25_000 } = {}) {
   const rooms = new Map();
-  const server = createServer(async (request, response) => {
+  const handle = async (request, response) => {
     const path = request.url.split('?')[0];
     response.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss: ws:; base-uri 'none'; frame-ancestors 'none'");
     response.setHeader('Permissions-Policy', 'microphone=(self), camera=()');
@@ -30,7 +31,8 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
     } catch {
       response.writeHead(500).end();
     }
-  });
+  };
+  const server = tls ? createHttpsServer(tls, handle) : createServer(handle);
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
   const send = (ws, message) => {
     if (ws?.readyState !== WebSocket.OPEN) return;
@@ -56,7 +58,7 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
 
   server.on('upgrade', (request, socket, head) => {
     const origin = request.headers.origin;
-    const expected = publicOrigin ?? `http://${request.headers.host}`;
+    const expected = publicOrigin ?? `${tls ? 'https' : 'http'}://${request.headers.host}`;
     if (request.url !== '/ws' || (origin && origin !== expected) || sockets.clients.size >= 128) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
@@ -185,7 +187,10 @@ export function createSignalingServer({ publicOrigin, maxMics = 4, roomLifetimeM
     for (const room of rooms.values()) closeRoom(room);
     for (const ws of sockets.clients) ws.terminate();
     sockets.close();
-    return new Promise((resolve) => server.close(resolve));
+    return new Promise((resolve) => {
+      server.close(resolve);
+      server.closeAllConnections();
+    });
   } };
 }
 

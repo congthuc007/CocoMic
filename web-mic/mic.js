@@ -285,5 +285,7 @@ window.addEventListener('pagehide', leaveRoom);
 document.addEventListener('visibilitychange', () => { if (session) void wake(session); });
 if (!room || !isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
   join.disabled = true;
-  message(!room ? 'Quét mã QR trên máy chính để vào phòng.' : 'Mở liên kết HTTPS bằng Safari hoặc Chrome để dùng mic.');
+  if (!room) message('Quét mã QR trên máy chính để vào phòng.');
+  else if (!isSecureContext) message('Mở liên kết HTTPS để dùng mic.');
+  else message('Trình duyệt này chưa hỗ trợ mic WebRTC. Hãy mở liên kết bằng Safari hoặc Chrome trên điện thoại.');
 }
