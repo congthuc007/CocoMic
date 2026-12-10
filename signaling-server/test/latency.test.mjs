@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measureLatency, summarize } from '../../web-mic/latency-analysis.mjs';
+import { manualPair, measureLatency, summarize } from '../../web-mic/latency-analysis.mjs';
 import { makeReport, parseReport, reportsCsv } from '../../web-mic/latency-report.mjs';
 import { delays, recording, sampleRate } from './latency-fixtures.mjs';
 
@@ -42,4 +42,14 @@ test('rejects invalid windows and does not invent a result from silence', () => 
   const pcm = new Float32Array(sampleRate);
   assert.throws(() => measureLatency([pcm], sampleRate, { maxMs: 25, minMs: 20 }), RangeError);
   assert.equal(summarize(measureLatency([pcm], sampleRate).pairs.map((pair) => pair.delayMs)), null);
+});
+
+test('manual timing validates markers, prevents counting one tap twice and permits edits', () => {
+  const pair = manualPair(1_000, 1_084, 4_000, []);
+  assert.deepEqual(pair, { directMs: 1_000, playbackMs: 1_084, delayMs: 84, source: 'manual' });
+  assert.throws(() => manualPair(1_012, 1_086, 4_000, [pair]), /chồng lên/);
+  assert.throws(() => manualPair(1_000, 960, 4_000, []), /thứ tự/);
+  assert.throws(() => manualPair(3_970, 4_001, 4_000, []), /trong bản ghi/);
+  assert.throws(() => manualPair(1_000, Number.NaN, 4_000, []), /Chọn đủ/);
+  assert.equal(manualPair(1_000, 1_091, 4_000, [pair], 0).delayMs, 91);
 });

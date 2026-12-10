@@ -1,5 +1,19 @@
 export const minimumTrials = 5;
 
+export function manualPair(directMs, playbackMs, durationMs, pairs, editing) {
+  if (!Number.isFinite(directMs) || !Number.isFinite(playbackMs)) {
+    throw new RangeError('Chọn đủ mốc tiếng gõ và tiếng phát lại.');
+  }
+  const delayMs = playbackMs - directMs;
+  if (directMs < 0 || playbackMs > durationMs || delayMs < 5 || delayMs > 1_500) {
+    throw new RangeError('Hai mốc phải nằm trong bản ghi, theo đúng thứ tự và cách nhau 5–1.500 ms.');
+  }
+  if (pairs.some((pair, index) => index !== editing && pair.directMs <= playbackMs && directMs <= pair.playbackMs)) {
+    throw new RangeError('Hai mốc chồng lên một cặp đã có. Hãy xem và sửa cặp đó.');
+  }
+  return { directMs, playbackMs, delayMs, source: 'manual' };
+}
+
 export function summarize(delays) {
   if (!delays.length) return null;
   const ordered = [...delays].sort((a, b) => a - b);

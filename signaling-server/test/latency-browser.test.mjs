@@ -63,3 +63,49 @@ test('saves separate speaker and Bluetooth results, reloads them and downloads e
   assert.equal(text.split('\r\n').filter((line) => line.startsWith('Loa máy,')).length, 5);
   assert.equal(text.split('\r\n').filter((line) => line.startsWith('Loa Bluetooth,')).length, 5);
 });
+
+test('can manually mark an ambiguous tap from the waveform', { timeout: 15_000 }, async (t) => {
+  const { origin } = await fixture(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+  await page.goto(`${origin}/latency`);
+  await page.getByLabel('Bản ghi âm thanh').setInputFiles({
+    name: 'echoes.wav', mimeType: 'audio/wav', buffer: wav(recording([84], { extraEcho: true })),
+  });
+  await page.getByRole('button', { name: 'Phân tích bản ghi' }).click();
+  await page.getByText('Có 0 cặp được chọn.', { exact: false }).waitFor();
+  await page.getByText('Đánh dấu hai xung bằng tay', { exact: true }).click();
+  await page.getByLabel('Độ rộng cửa sổ').selectOption('300');
+  await page.getByLabel('Vị trí trong bản ghi').fill('950');
+  const chart = page.getByRole('img', { name: 'Biên độ âm thanh theo thời gian' });
+  const { width, height } = await chart.boundingBox();
+  await chart.tap({ position: { x: width * 50 / 300, y: height / 2 } });
+  await chart.tap({ position: { x: width * 134 / 300, y: height / 2 } });
+  await page.getByRole('button', { name: 'Thêm cặp mốc' }).click();
+  await page.getByText('Có 1 cặp được chọn.', { exact: false }).waitFor();
+  assert.match(await page.locator('#manual-status').textContent(), /Đã lưu mốc thủ công cho lần 1/);
+});
+
+test('edits an automatic trial, recomputes its median and exports manual provenance', { timeout: 15_000 }, async (t) => {
+  const { origin } = await fixture(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.goto(`${origin}/latency`);
+  await page.getByLabel('Bản ghi âm thanh').setInputFiles({ name: 'test.wav', mimeType: 'audio/wav', buffer: wav(recording(delays)) });
+  await page.getByRole('button', { name: 'Phân tích bản ghi' }).click();
+  await page.getByRole('button', { name: 'Xem lần 1' }).click();
+  await page.getByRole('button', { name: 'Sửa cặp đang xem' }).click();
+  await page.getByLabel('Tiếng phát lại (ms)').fill('1092');
+  await page.getByRole('button', { name: 'Lưu mốc sửa lần 1' }).click();
+  await page.getByText('Trung vị 85 ms · Khoảng 84 ms đến 92 ms · 5 lần gõ').waitFor();
+  await page.getByLabel('Đầu ra đã thử').selectOption('speaker');
+  await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click();
+  const downloadEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tải CSV' }).click();
+  const file = await downloadEvent;
+  const csv = await readFile(await file.path(), 'utf-8');
+  assert.match(csv, /,1,1000\.00,1092\.00,92\.00,85\.00,Thủ công/);
+  assert.match(csv, /,2,3000\.00,3084\.00,84\.00,85\.00,Tự động/);
+});

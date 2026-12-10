@@ -34,7 +34,32 @@
         <canvas id="waveform" width="800" height="170" role="img" aria-label="Biên độ âm thanh theo thời gian"></canvas>
         <figcaption id="chart-label">Toàn bản ghi</figcaption>
       </figure>
-      <button id="overview" type="button" hidden>Toàn bản ghi</button>
+      <div class="chart-actions">
+        <button id="overview" type="button" hidden>Toàn bản ghi</button>
+        <button id="edit-current" type="button" hidden>Sửa cặp đang xem</button>
+      </div>
+      <details id="manual">
+        <summary>Đánh dấu hai xung bằng tay</summary>
+        <p>Cuộn đến lần gõ cần đo. Chạm biểu đồ lần lượt ở đầu xung tiếng gõ và đầu xung tiếng phát lại, hoặc nhập hai mốc bên dưới.</p>
+        <label for="view-start">Vị trí trong bản ghi</label>
+        <input id="view-start" type="range" min="0" step="10" value="0">
+        <label for="view-size">Độ rộng cửa sổ</label>
+        <select id="view-size">
+          <option value="300">300 ms</option>
+          <option value="800" selected>800 ms</option>
+          <option value="1700">1.700 ms</option>
+        </select>
+        <div class="range">
+          <label>Tiếng gõ (ms)<input id="direct-marker" type="number" min="0" step="any"></label>
+          <label>Tiếng phát lại (ms)<input id="playback-marker" type="number" min="0" step="any"></label>
+        </div>
+        <div class="chart-actions">
+          <button id="add-pair" type="button">Thêm cặp mốc</button>
+          <button id="reset-markers" type="button">Xóa mốc đang chọn</button>
+          <button id="cancel-edit" type="button" hidden>Hủy sửa</button>
+        </div>
+        <p id="manual-status" role="status"></p>
+      </details>
       <p>Bấm xem từng lần để kiểm tra hai xung. Bỏ chọn cặp nghi là tiếng dội phòng hoặc tiếng động khác.</p>
       <table>
         <thead><tr><th scope="col">Lần</th><th scope="col">Gõ</th><th scope="col">Loa</th><th scope="col">Độ trễ</th><th scope="col">Tính</th></tr></thead>

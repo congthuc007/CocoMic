@@ -99,6 +99,8 @@ Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường â
 
 Sau khi chọn ít nhất năm cặp hợp lệ, chọn **Loa máy** hoặc **Loa Bluetooth** rồi lưu. Trang giữ kết quả mới nhất của từng đầu ra trong trình duyệt và tính chênh lệch giữa hai trung vị. Dùng **Tải CSV** để lưu số đo từng lần gõ trước khi thay một kết quả.
 
+Nếu công cụ bỏ qua một lần gõ, mở **Đánh dấu hai xung bằng tay**, trượt đến đoạn cần đo rồi chạm vào đầu mỗi xung theo thứ tự gõ và phát lại. Có thể nhập hai mốc bằng số. Để chỉnh một cặp đã có, mở **Xem lần** tương ứng rồi chọn **Sửa cặp đang xem**. CSV ghi cách chọn mốc cho từng lần.
+
 | Đầu ra | YouTube và giọng | Trung vị Android | Trung vị âm học | Hú hoặc gián đoạn |
 | --- | --- | --- | --- | --- |
 | Loa máy | Chờ thử | — | — | — |

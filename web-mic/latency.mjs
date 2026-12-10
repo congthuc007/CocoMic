@@ -1,4 +1,4 @@
-import { measureLatency, minimumTrials, summarize } from './latency-analysis.mjs';
+import { manualPair, measureLatency, minimumTrials, summarize } from './latency-analysis.mjs';
 import { makeReport, outputs, parseReport, reportKey, reportsCsv } from './latency-report.mjs';
 
 const byId = (id) => document.getElementById(id);
@@ -7,6 +7,12 @@ const status = byId('status');
 const run = byId('run');
 const recording = byId('recording');
 const canvas = byId('waveform');
+const manual = byId('manual');
+const directMarker = byId('direct-marker');
+const playbackMarker = byId('playback-marker');
+const viewStart = byId('view-start');
+const viewSize = byId('view-size');
+const manualStatus = byId('manual-status');
 const formatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 });
 const ms = (number) => `${formatter.format(number)} ms`;
 const seconds = (number) => `${formatter.format(number / 1_000)} s`;
@@ -14,6 +20,8 @@ const seconds = (number) => `${formatter.format(number / 1_000)} s`;
 let result;
 let selected = new Set();
 let zoom;
+let editing;
+let view;
 const reports = {};
 try {
   for (const kind of Object.keys(outputs)) {
@@ -100,6 +108,11 @@ form.addEventListener('submit', async (event) => {
     result = measureLatency(channels, decoded.sampleRate, range);
     selected = new Set(result.pairs.keys());
     zoom = undefined;
+    manual.open = false;
+    clearMarkers();
+    for (const marker of [directMarker, playbackMarker]) marker.max = String(result.durationMs);
+    viewSize.value = '800';
+    setViewStart(0);
     output.value = '';
     renderRows();
     byId('results').hidden = false;
@@ -125,6 +138,90 @@ byId('overview').addEventListener('click', () => {
   canvas.scrollIntoView({ block: 'nearest' });
 });
 
+byId('edit-current').addEventListener('click', () => {
+  const pair = result?.pairs[zoom];
+  if (!pair) return;
+  editing = zoom;
+  directMarker.value = String(pair.directMs);
+  playbackMarker.value = String(pair.playbackMs);
+  const width = [300, 800, 1_700].find((size) => size >= pair.delayMs + 100) ?? 1_700;
+  viewSize.value = String(width);
+  setViewStart(pair.directMs - 40);
+  manual.open = true;
+  byId('add-pair').textContent = `Lưu mốc sửa lần ${editing + 1}`;
+  byId('cancel-edit').hidden = false;
+  manualStatus.textContent = `Đang sửa lần ${editing + 1}.`;
+  draw();
+});
+
+manual.addEventListener('toggle', () => { if (result) draw(); });
+viewStart.addEventListener('input', draw);
+viewSize.addEventListener('change', () => {
+  setViewStart(viewStart.valueAsNumber);
+  draw();
+});
+for (const field of [directMarker, playbackMarker]) field.addEventListener('input', draw);
+
+canvas.addEventListener('click', (event) => {
+  if (!manual.open || !view) return;
+  const bounds = canvas.getBoundingClientRect();
+  if (!bounds.width) return;
+  const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+  const time = Math.min(result.durationMs, Math.round(view.start + (view.end - view.start) * fraction));
+  if (!directMarker.value || playbackMarker.value) {
+    directMarker.value = String(time);
+    playbackMarker.value = '';
+    manualStatus.textContent = 'Đã chọn tiếng gõ. Chạm thêm lần nữa để chọn tiếng phát lại.';
+  } else {
+    playbackMarker.value = String(time);
+    manualStatus.textContent = 'Đã chọn hai mốc. Kiểm tra rồi lưu cặp mốc.';
+  }
+  draw();
+});
+
+byId('reset-markers').addEventListener('click', () => {
+  directMarker.value = '';
+  playbackMarker.value = '';
+  manualStatus.textContent = '';
+  draw();
+});
+byId('cancel-edit').addEventListener('click', () => {
+  clearMarkers();
+  manual.open = false;
+  draw();
+});
+byId('add-pair').addEventListener('click', () => {
+  try {
+    const pair = manualPair(directMarker.valueAsNumber, playbackMarker.valueAsNumber,
+      result.durationMs, result.pairs, editing);
+    const index = editing ?? result.pairs.length;
+    result.pairs[index] = pair;
+    selected.add(index);
+    zoom = index;
+    clearMarkers();
+    manualStatus.textContent = `Đã lưu mốc thủ công cho lần ${index + 1} · ${ms(pair.delayMs)}.`;
+    renderRows();
+    updateSummary();
+    draw();
+  } catch (error) {
+    manualStatus.textContent = error.message;
+  }
+});
+
+function clearMarkers() {
+  editing = undefined;
+  directMarker.value = '';
+  playbackMarker.value = '';
+  byId('add-pair').textContent = 'Thêm cặp mốc';
+  byId('cancel-edit').hidden = true;
+  manualStatus.textContent = '';
+}
+
+function setViewStart(start) {
+  viewStart.max = String(Math.max(0, Math.floor(result.durationMs - Number(viewSize.value))));
+  viewStart.value = String(Math.max(0, Math.min(start, Number(viewStart.max))));
+}
+
 function renderRows() {
   const table = byId('trials');
   table.replaceChildren();
@@ -136,6 +233,10 @@ function renderRows() {
     inspect.setAttribute('aria-label', `Xem lần ${index + 1}`);
     inspect.addEventListener('click', () => {
       zoom = index;
+      if (manual.open) {
+        manual.open = false;
+        clearMarkers();
+      }
       draw();
       canvas.scrollIntoView({ block: 'nearest' });
     });
@@ -166,7 +267,7 @@ function updateSummary() {
 }
 
 function selectedPairs() {
-  return [...selected].sort((a, b) => a - b).map((index) => result.pairs[index]);
+  return [...selected].map((index) => result.pairs[index]).sort((a, b) => a.directMs - b.directMs);
 }
 
 function updateSave() {
@@ -196,11 +297,16 @@ function renderComparison() {
 }
 
 function draw() {
+  if (!result) return;
   const context = canvas.getContext('2d');
   if (!context) return;
   const chosen = result.pairs[zoom];
-  const start = chosen ? Math.max(0, chosen.directMs - 40) : 0;
-  const end = chosen ? Math.min(result.durationMs, chosen.playbackMs + 65) : result.durationMs;
+  const marking = manual.open;
+  const start = marking ? viewStart.valueAsNumber : chosen ? Math.max(0, chosen.directMs - 40) : 0;
+  const end = marking ? Math.min(result.durationMs, start + Number(viewSize.value))
+    : chosen ? Math.min(result.durationMs, chosen.playbackMs + 65) : result.durationMs;
+  view = { start, end };
+  canvas.classList.toggle('is-marking', marking);
   const width = canvas.width;
   const mid = canvas.height / 2;
   const xAt = (time) => (time - start) * width / (end - start);
@@ -222,17 +328,23 @@ function draw() {
       context.fillRect(x, mid - height, 1, 2 * height);
     }
   }
-  result.pairs.forEach((pair, index) => {
-    if (chosen && index !== zoom) return;
-    context.globalAlpha = selected.has(index) ? 1 : 0.3;
+  const markers = (direct, playback, alpha) => {
+    context.globalAlpha = alpha;
     context.fillStyle = '#bcff00';
-    context.fillRect(xAt(pair.directMs), 6, 3, canvas.height - 12);
+    if (Number.isFinite(direct)) context.fillRect(xAt(direct), 6, 3, canvas.height - 12);
     context.fillStyle = '#7edafa';
-    context.fillRect(xAt(pair.playbackMs), 6, 3, canvas.height - 12);
+    if (Number.isFinite(playback)) context.fillRect(xAt(playback), 6, 3, canvas.height - 12);
+  };
+  result.pairs.forEach((pair, index) => {
+    if ((!marking && chosen && index !== zoom) || (marking && index === editing)) return;
+    markers(pair.directMs, pair.playbackMs, marking ? 0.25 : selected.has(index) ? 1 : 0.3);
   });
+  if (marking) markers(directMarker.valueAsNumber, playbackMarker.valueAsNumber, 1);
   context.globalAlpha = 1;
-  byId('overview').hidden = !chosen;
-  byId('chart-label').textContent = chosen
-    ? `Lần ${zoom + 1} · ${ms(chosen.delayMs)} · Xanh chanh là tiếng gõ, xanh lam là tiếng phát lại.`
-    : `Toàn bản ghi · ${seconds(result.durationMs)} · Xanh chanh là tiếng gõ, xanh lam là tiếng phát lại.`;
+  byId('overview').hidden = !chosen || marking;
+  byId('edit-current').hidden = !chosen || marking;
+  const title = marking ? `Đang xem ${seconds(start)} đến ${seconds(end)}`
+    : chosen ? `Lần ${zoom + 1} · ${ms(chosen.delayMs)}${chosen.source === 'manual' ? ' · Thủ công' : ''}`
+    : `Toàn bản ghi · ${seconds(result.durationMs)}`;
+  byId('chart-label').textContent = `${title} · Xanh chanh là tiếng gõ, xanh lam là tiếng phát lại.`;
 }
