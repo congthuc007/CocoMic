@@ -1,29 +1,110 @@
-# CocoMic Phase 0
+# CocoMic
 
-CocoMic phát trực tiếp mic tích hợp của điện thoại Android qua đường media. Bật mic khi CocoMic đang hiển thị rồi mở YouTube bằng nút trong app. Foreground service tiếp tục phát mic khi YouTube ở màn hình trước. Android trộn giọng hát với nhạc của YouTube, và thanh mức giọng hát chỉ chỉnh phần mic. App dùng Kotlin, Compose và PCM mono 48 kHz. Android 8.0 trở lên.
+CocoMic biến điện thoại Android thành máy karaoke. **Phase 0 (`v0.1.0`)** dùng mic tích hợp của máy chính, mở nhạc trong ứng dụng YouTube và phát giọng hát qua cùng đường media của Android. Có thể thử bằng loa điện thoại hoặc loa Bluetooth. Tính năng dùng iPhone hoặc điện thoại Android khác làm mic nằm trong lộ trình.
 
-## Build và cài
+## Dùng trên Android
 
-Cài JDK 17 và Android SDK 34. Đặt `ANDROID_HOME` trỏ tới SDK hoặc mở dự án bằng Android Studio để IDE ghi `local.properties`.
+Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để dùng nút **Mở YouTube**. Để thử Bluetooth, ghép loa và chọn loa làm đầu ra media trong Android.
+
+1. Đặt âm lượng media thấp. Trong CocoMic, chọn **Loa máy** hoặc **Loa Bluetooth** theo đầu ra muốn thử.
+2. Nhấn **Bật mic** khi CocoMic đang hiển thị và cấp quyền mic. Để dùng nút **Tắt mic** từ thông báo, cho phép CocoMic gửi thông báo nếu Android hỏi.
+3. Trong **Chẩn đoán âm thanh**, kiểm tra **Mic máy** và **Đầu ra thực tế**. Nói thử và tăng dần **Mức giọng hát** nếu cần.
+4. Nhấn **Mở YouTube**, phát video karaoke rồi hát thử. Dịch vụ tiền cảnh giữ phiên mic khi YouTube ở màn hình trước.
+5. Dùng **Tắt tiếng** để ngắt giọng tạm thời. Khi hát xong, nhấn **Tắt mic** trong CocoMic hoặc trong thông báo.
+
+**Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
+
+## Build và cài APK
+
+Cài JDK 17, Android SDK Platform 34, Build Tools 34.0.0 và Android Platform Tools (`adb`). Dự án có sẵn Gradle Wrapper. Trỏ `ANDROID_HOME` tới SDK hoặc mở thư mục gốc trong Android Studio để IDE cấu hình `local.properties`.
+
+Nếu chưa tải mã nguồn, dùng tài khoản GitHub có quyền vào repo riêng tư.
+
+```sh
+git clone https://github.com/congthuc007/CocoMic.git
+cd CocoMic
+```
+
+Chạy tại thư mục gốc trên Windows.
 
 ```powershell
 .\gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+Trên macOS hoặc Linux.
+
+```sh
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+```
+
+APK debug nằm tại `app/build/outputs/apk/debug/app-debug.apk`. Bật USB debugging trên điện thoại, cắm USB và chấp nhận yêu cầu kết nối nếu máy hỏi. Khi `adb devices -l` hiện trạng thái `device`, cài APK và mở CocoMic trên điện thoại.
+
+```sh
+adb devices -l
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb logcat -s CocoMic:I
 ```
 
+## Kiến trúc Phase 0
+
+```mermaid
+flowchart LR
+    Mic[Mic tích hợp] --> Record[AudioRecord]
+    Record --> Track[AudioTrack · PCM mono 48 kHz]
+    Track --> Media[Đường media Android]
+    YouTube[Ứng dụng YouTube] --> Media
+    Media --> Phone[Loa điện thoại]
+    Media --> Bluetooth[Loa Bluetooth]
+```
+
+- `MainActivity` dùng Jetpack Compose cho giao diện, xin quyền mic và mở ứng dụng YouTube.
+- `MicService` quản lý vòng đời phiên, thông báo, mức giọng, tắt tiếng và trạng thái chẩn đoán.
+- `MicEngine` thu và phát PCM 16-bit mono ở 48 kHz theo khối 10 ms. Engine ưu tiên mic tích hợp, đọc đầu ra thực tế và phát qua luồng media chung của Android.
+- `Latency.kt` quy timestamp thu và phát về cùng vị trí mẫu PCM, lọc timestamp không hợp lệ và tính trung vị của tối đa 25 mẫu gần nhất trên đường âm thanh hiện tại.
+
+CocoMic giữ mẫu mic trong bộ nhớ để phát trực tiếp, không lưu bản ghi. YouTube tự phát nhạc trong ứng dụng chính thức. Điều khiển **Mức giọng hát** chỉ chỉnh mic, còn nút âm lượng của điện thoại chỉnh âm lượng media chung.
+
 ## Kiểm tra trên thiết bị thật
 
-1. **Loa máy.** Chọn loa điện thoại trong đầu ra media Android hoặc ngắt loa Bluetooth. Trong CocoMic, chọn **Loa máy** rồi **Bật mic**. Xác nhận mục chẩn đoán hiện **Mic máy**, **Loa máy** và thanh tín hiệu chuyển động khi nói. Bắt đầu với âm lượng media thấp, tăng từ từ.
-2. **YouTube.** Nhấn **Mở YouTube** và phát một video karaoke. Nói vài câu để xác nhận nhạc và giọng cùng phát trên một loa. Xem log ADB để theo dõi độ trễ và underrun khi YouTube ở màn hình trước. Quay lại CocoMic và kiểm tra **Tắt tiếng** rồi **Tắt mic**. Mở mic lại để thử **Tắt mic** từ thông báo.
-3. **Loa Bluetooth.** Ghép loa trong Cài đặt Android và chọn loa trong đầu ra media. Lặp lại với **Loa Bluetooth**. Xác nhận tên loa xuất hiện trong **Đầu ra thực tế** và cả giọng lẫn YouTube phát ra loa đó. Khi đang thử, tắt loa Bluetooth để xác nhận CocoMic ngắt giọng khi đầu ra đổi. Chọn lại đúng đầu ra rồi **Bỏ tắt tiếng**.
-4. **Độ trễ âm học.** Tạm dừng nhạc. Dùng điện thoại thứ hai hoặc máy ghi âm để thu cả tiếng gõ trực tiếp và tiếng gõ phát lại từ loa. Cho mic máy ghi cách vị trí gõ và loa gần bằng nhau, gõ nhẹ gần mic Android nhưng tránh chạm thân máy. Nhìn dạng sóng và lấy chênh lệch giữa thời điểm bắt đầu hai xung. Đo ít nhất năm lần riêng cho từng loa, ghi trung vị và điều kiện thử. Ghi rõ lần đo nếu có hú hoặc khó phân biệt hai xung.
+Build debug, lint và 3 unit test cho phép tính độ trễ đã chạy thành công. Đường âm thanh, phát đồng thời với YouTube và độ trễ âm học vẫn chờ xác nhận trên thiết bị thật.
 
-| Đầu ra | YouTube + giọng | Trung vị timestamp Android | Trung vị âm học | Hú / ngắt tiếng khi đổi đầu ra |
+| Kịch bản | Cách thử | Kết quả cần xác nhận |
+| --- | --- | --- |
+| Loa máy | Chọn loa điện thoại trong đầu ra media Android hoặc ngắt loa Bluetooth. Bật mic và phát YouTube. | **Đầu ra thực tế** hiện **Loa máy**. Nghe được cả nhạc và giọng, thanh tín hiệu thay đổi khi nói. |
+| Loa Bluetooth | Ghép và chọn loa trong Android, rồi bật mic ở chế độ **Loa Bluetooth**. Phát YouTube. | App hiện tên loa thực tế. Cả hai luồng phát trên loa Bluetooth. |
+| Tắt tiếng và dừng phiên | Thử **Tắt tiếng**, **Bỏ tắt tiếng** và **Tắt mic**. Mở phiên mới để thử **Tắt mic** từ thông báo. | Tắt tiếng chỉ ngắt giọng hát. Dừng phiên giải phóng mic và gỡ thông báo. |
+| Mất loa Bluetooth | Tắt loa khi đang hát, sau đó kết nối và chọn lại loa. | CocoMic ngắt giọng khi đổi đường âm thanh. Có thể phát lại sau khi đúng đầu ra và nhấn **Bỏ tắt tiếng**. |
+
+Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường âm thanh, ước tính độ trễ và số lần AudioTrack thiếu mẫu (`underruns`). Ghi model điện thoại, phiên bản Android và model loa vào kết quả thử.
+
+### Đo độ trễ
+
+**Ước tính trong app.** Xem giá trị mới nhất, trung vị và số mẫu trong **Chẩn đoán âm thanh**. Kết quả dựa trên timestamp Android và có thể thiếu phần xử lý sau điểm timestamp, chẳng hạn bộ đệm bên trong loa Bluetooth. Đường âm thanh chưa có timestamp hợp lệ sẽ hiện trạng thái chờ thay vì hiện `0 ms`.
+
+**Đo âm học.** Tạm dừng nhạc. Dùng điện thoại thứ hai hoặc máy ghi âm để thu cả tiếng gõ trực tiếp và tiếng gõ phát lại từ loa. Đặt mic của máy ghi cách vị trí gõ và loa gần bằng nhau. Gõ nhẹ gần mic Android và tránh chạm thân máy. Trên dạng sóng, lấy chênh lệch giữa thời điểm bắt đầu hai xung. Đo ít nhất năm lần cho mỗi đầu ra rồi lấy trung vị. Ghi riêng lần đo bị hú hoặc khó tách hai xung.
+
+| Đầu ra | YouTube và giọng | Trung vị Android | Trung vị âm học | Hú hoặc gián đoạn |
 | --- | --- | --- | --- | --- |
 | Loa máy | Chờ thử | — | — | — |
 | Loa Bluetooth | Chờ thử | — | — | — |
 
-Chọn **Loa máy** hoặc **Loa Bluetooth** trong CocoMic để kiểm tra đường ra mong muốn. Android quyết định đường media chung cho YouTube và mic; CocoMic giữ im lặng nếu đường thực tế khác đường đã chọn hoặc đầu vào không phải mic tích hợp.
+Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu khi thử thiết bị.
 
-Số trong app là độ trễ ước tính bằng cách quy timestamp `AudioRecord` và `AudioTrack` về cùng một mẫu PCM. Android và loa Bluetooth có thể còn buffer sau điểm timestamp được báo. Phép đo âm học ở trên đo khoảng thời gian đến lúc loa phát ra tiếng. Mục tiêu gần hoặc dưới 70 ms trong PDF là mốc tham chiếu khi thử thiết bị.
+## Xử lý sự cố
+
+| Hiện tượng | Cách kiểm tra |
+| --- | --- |
+| Bật mic nhưng không nghe giọng | Kiểm tra quyền mic, thanh tín hiệu, mức giọng và **Đầu ra thực tế**. Chọn đúng đầu ra media trong Android, rồi bỏ tắt tiếng nếu app đang tắt tiếng. |
+| Mở YouTube không được | Cài hoặc bật ứng dụng YouTube chính thức trên máy chính. |
+| Tiếng hú hoặc lặp to dần | Nhấn **Tắt tiếng** hoặc **Tắt mic**, giảm âm lượng media và mức giọng trước khi thử lại. Với loa rời, đặt loa xa mic hơn. |
+| Độ trễ chưa có số | Kiểm tra mic và đầu ra đã đúng, đợi luồng chạy ổn định rồi xem lại. Nếu Android vẫn chưa báo timestamp hợp lệ, dùng phép đo âm học. |
+| ADB hiện `unauthorized` | Mở khóa điện thoại và chấp nhận yêu cầu USB debugging, rồi chạy lại `adb devices -l`. |
+
+## Lộ trình
+
+1. Xác nhận Phase 0 trên Android với loa máy, loa Bluetooth và YouTube.
+2. Thêm một mic từ Safari hoặc Chrome qua WebRTC và HTTPS, cùng quy trình vào phòng bằng QR.
+3. Thử nhiều mic, chỉnh từng kênh và khôi phục phiên khi mất kết nối.
+4. Thêm bảng điều khiển nổi và hiệu ứng sau khi kiểm chứng đường âm thanh cơ bản.
+
+Xem [hồ sơ thiết kế kỹ thuật](Pocket_Karaoke.pdf) để đọc kiến trúc đầy đủ và tiêu chí nghiệm thu. Tài liệu dùng tên **Pocket Karaoke** trong giai đoạn thiết kế.
