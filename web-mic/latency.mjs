@@ -1,4 +1,5 @@
 import { measureLatency, minimumTrials, summarize } from './latency-analysis.mjs';
+import { makeReport, outputs, parseReport, reportKey, reportsCsv } from './latency-report.mjs';
 
 const byId = (id) => document.getElementById(id);
 const form = byId('measure');
@@ -13,12 +14,68 @@ const seconds = (number) => `${formatter.format(number / 1_000)} s`;
 let result;
 let selected = new Set();
 let zoom;
+const reports = {};
+try {
+  for (const kind of Object.keys(outputs)) {
+    const report = parseReport(localStorage.getItem(reportKey(kind)));
+    if (report) reports[kind] = report;
+  }
+} catch { /* Some browsers block local storage. */ }
+
+const output = byId('output');
+const save = byId('save-report');
+const saveStatus = byId('save-status');
+output.addEventListener('change', () => {
+  saveStatus.textContent = '';
+  updateSave();
+});
+save.addEventListener('click', () => {
+  const kind = output.value;
+  if (!Object.hasOwn(outputs, kind)) return;
+  const report = makeReport(selectedPairs());
+  if (!report) return;
+  reports[kind] = report;
+  try {
+    localStorage.setItem(reportKey(kind), JSON.stringify(report));
+    saveStatus.textContent = `Đã lưu kết quả cho ${outputs[kind].toLowerCase()} trên trình duyệt này.`;
+  } catch {
+    saveStatus.textContent = 'Kết quả đã được giữ trong tab này. Tải CSV để lưu lại.';
+  }
+  updateSave();
+  renderComparison();
+});
+
+window.addEventListener('storage', (event) => {
+  for (const kind of Object.keys(outputs)) {
+    if (event.key !== null && event.key !== reportKey(kind)) continue;
+    const report = parseReport(event.newValue);
+    if (report) reports[kind] = report;
+    else delete reports[kind];
+  }
+  updateSave();
+  renderComparison();
+});
+
+byId('export').addEventListener('click', () => {
+  const file = new Blob([reportsCsv(reports)], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'CocoMic-do-tre.csv';
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1_000);
+});
+renderComparison();
 
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const file = recording.files[0];
   if (!file || run.disabled) return;
   byId('results').hidden = true;
+  saveStatus.textContent = '';
   if (!window.OfflineAudioContext) {
     status.textContent = 'Trình duyệt này chưa giải mã được bản ghi. Hãy thử mở trang bằng Chrome hoặc Safari.';
     return;
@@ -43,6 +100,7 @@ form.addEventListener('submit', async (event) => {
     result = measureLatency(channels, decoded.sampleRate, range);
     selected = new Set(result.pairs.keys());
     zoom = undefined;
+    output.value = '';
     renderRows();
     byId('results').hidden = false;
     status.textContent = result.rejected ? `Đã bỏ qua ${result.rejected} lần gõ thiếu xung thứ hai hoặc có nhiều xung tương đương.` : '';
@@ -99,11 +157,42 @@ function renderRows() {
 }
 
 function updateSummary() {
-  const summary = summarize([...selected].map((index) => result.pairs[index].delayMs));
+  const summary = summarize(selectedPairs().map((pair) => pair.delayMs));
   const count = summary?.count ?? 0;
   byId('summary').textContent = count < minimumTrials
     ? `Có ${count} cặp được chọn. Cần ít nhất ${minimumTrials} cặp để báo trung vị.`
     : `Trung vị ${ms(summary.median)} · Khoảng ${ms(summary.min)} đến ${ms(summary.max)} · ${count} lần gõ`;
+  updateSave();
+}
+
+function selectedPairs() {
+  return [...selected].sort((a, b) => a - b).map((index) => result.pairs[index]);
+}
+
+function updateSave() {
+  const kind = output.value;
+  save.disabled = !Object.hasOwn(outputs, kind) || selected.size < minimumTrials;
+  save.textContent = reports[kind] ? 'Thay kết quả đã lưu' : 'Lưu kết quả';
+}
+
+function renderComparison() {
+  byId('comparison').hidden = Object.keys(reports).length === 0;
+  const rows = byId('comparison-rows');
+  rows.replaceChildren();
+  for (const [kind, label] of Object.entries(outputs)) {
+    const result = reports[kind]?.summary;
+    const row = rows.insertRow();
+    row.insertCell().textContent = label;
+    row.insertCell().textContent = result ? ms(result.median) : 'Chưa lưu';
+    row.insertCell().textContent = result ? `${ms(result.min)} đến ${ms(result.max)}` : '—';
+    row.insertCell().textContent = result ? String(result.count) : '—';
+  }
+  const speaker = reports.speaker?.summary;
+  const bluetooth = reports.bluetooth?.summary;
+  const difference = speaker && bluetooth ? bluetooth.median - speaker.median : null;
+  byId('comparison-summary').textContent = difference === null ? 'Lưu một lần đo cho mỗi đầu ra để so sánh.'
+    : difference === 0 ? 'Hai đầu ra có cùng trung vị.'
+    : `Trung vị Bluetooth ${difference > 0 ? 'cao' : 'thấp'} hơn loa máy ${ms(Math.abs(difference))}.`;
 }
 
 function draw() {

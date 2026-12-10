@@ -12,3 +12,6 @@ figcaption { margin-top: .4rem; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
 th, td { border-bottom: 1px solid #806579; padding: .45rem .25rem; }
 td button { padding: .2rem .45rem; min-width: 2rem; }
+.report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: 1rem; }
+.report-actions select { font: inherit; padding: .65rem .5rem; border: 1px solid #806579; border-radius: .55rem; }
+#comparison { margin-top: 2rem; }

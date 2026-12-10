@@ -40,6 +40,25 @@
         <thead><tr><th scope="col">Lần</th><th scope="col">Gõ</th><th scope="col">Loa</th><th scope="col">Độ trễ</th><th scope="col">Tính</th></tr></thead>
         <tbody id="trials"></tbody>
       </table>
+      <div class="report-actions">
+        <label for="output">Đầu ra đã thử</label>
+        <select id="output">
+          <option value="">Chọn đầu ra</option>
+          <option value="speaker">Loa máy</option>
+          <option value="bluetooth">Loa Bluetooth</option>
+        </select>
+        <button id="save-report" type="button" disabled>Lưu kết quả</button>
+      </div>
+      <p id="save-status" role="status"></p>
+    </section>
+    <section id="comparison" hidden aria-labelledby="comparison-title">
+      <h2 id="comparison-title">So sánh hai đầu ra</h2>
+      <table>
+        <thead><tr><th scope="col">Đầu ra</th><th scope="col">Trung vị</th><th scope="col">Khoảng đo</th><th scope="col">Số lần</th></tr></thead>
+        <tbody id="comparison-rows"></tbody>
+      </table>
+      <p id="comparison-summary" aria-live="polite"></p>
+      <button id="export" type="button">Tải CSV</button>
     </section>
     <footer>Tác giả · Nguyễn Công Thức</footer>
   </main>

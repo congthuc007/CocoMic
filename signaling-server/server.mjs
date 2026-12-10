@@ -13,6 +13,7 @@ const assets = new Map([
   ['/latency.css', ['latency.css', 'text/css; charset=utf-8']],
   ['/latency.mjs', ['latency.mjs', 'text/javascript; charset=utf-8']],
   ['/latency-analysis.mjs', ['latency-analysis.mjs', 'text/javascript; charset=utf-8']],
+  ['/latency-report.mjs', ['latency-report.mjs', 'text/javascript; charset=utf-8']],
 ]);
 const token = () => randomBytes(12).toString('base64url');
 

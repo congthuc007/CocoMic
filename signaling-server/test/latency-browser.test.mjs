@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { fixture } from './helpers.mjs';
 import { delays, recording, wav } from './latency-fixtures.mjs';
@@ -27,4 +28,38 @@ test('browser analyzes a real WAV locally and updates the median when trials are
   await page.getByRole('checkbox', { name: 'Tính lần 2' }).check();
   await page.getByText('Trung vị 84 ms', { exact: false }).waitFor();
   assert.deepEqual(uploads, []);
+});
+
+test('saves separate speaker and Bluetooth results, reloads them and downloads each trial', { timeout: 15_000 }, async (t) => {
+  const { origin } = await fixture(t);
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const comparison = await context.newPage();
+  await Promise.all([page.goto(`${origin}/latency`), comparison.goto(`${origin}/latency`)]);
+
+  async function saveMeasurement(output, trials) {
+    await page.getByLabel('Bản ghi âm thanh').setInputFiles({ name: `${output}.wav`, mimeType: 'audio/wav', buffer: wav(recording(trials)) });
+    await page.getByRole('button', { name: 'Phân tích bản ghi' }).click();
+    const picker = page.getByLabel('Đầu ra đã thử');
+    await picker.selectOption(output);
+    await page.getByRole('button', { name: 'Lưu kết quả', exact: true }).click();
+  }
+
+  await saveMeasurement('speaker', delays);
+  await comparison.getByRole('row', { name: 'Loa máy 84 ms 82 ms đến 87 ms 5' }).waitFor();
+  await saveMeasurement('bluetooth', [206, 212, 214, 213, 218]);
+  await page.getByText('Trung vị Bluetooth cao hơn loa máy 129 ms.').waitFor();
+  await page.reload();
+  await page.getByRole('row', { name: 'Loa Bluetooth 213 ms 206 ms đến 218 ms 5' }).waitFor();
+
+  const downloadEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tải CSV' }).click();
+  const csv = await downloadEvent;
+  assert.equal(csv.suggestedFilename(), 'CocoMic-do-tre.csv');
+  const text = await readFile(await csv.path(), 'utf-8');
+  assert.ok(text.startsWith('\uFEFFĐầu ra,Ngày lưu UTC,'));
+  assert.equal(text.split('\r\n').filter((line) => line.startsWith('Loa máy,')).length, 5);
+  assert.equal(text.split('\r\n').filter((line) => line.startsWith('Loa Bluetooth,')).length, 5);
 });

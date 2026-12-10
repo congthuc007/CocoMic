@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { measureLatency, summarize } from '../../web-mic/latency-analysis.mjs';
+import { makeReport, parseReport, reportsCsv } from '../../web-mic/latency-report.mjs';
 import { delays, recording, sampleRate } from './latency-fixtures.mjs';
 
 test('recovers injected acoustic delays despite quiet noise and close reflections', () => {
@@ -8,6 +9,17 @@ test('recovers injected acoustic delays despite quiet noise and close reflection
   assert.equal(rejected, 0);
   assert.deepEqual(pairs.map((pair) => pair.delayMs), delays);
   assert.deepEqual(summarize(pairs.map((pair) => pair.delayMs)), { median: 84, min: 82, max: 87, count: 5 });
+});
+
+test('reloads only valid full reports and recomputes a saved median from the trials', () => {
+  const { pairs } = measureLatency([recording(delays)], sampleRate);
+  const report = makeReport(pairs, '2026-12-11T00:00:00Z');
+  const restored = parseReport(JSON.stringify({ ...report, summary: { median: 12 } }));
+  assert.equal(restored.summary.median, 84);
+  assert.equal(parseReport('{bad'), null);
+  assert.equal(parseReport(JSON.stringify({ ...report, pairs: pairs.slice(0, 4) })), null);
+  assert.equal(parseReport(JSON.stringify({ ...report, savedAt: 'invalid time' })), null);
+  assert.match(reportsCsv({ speaker: restored }), /Loa máy,2026-12-11T00:00:00.000Z,1,1000.00,1082.00,82.00,84.00/);
 });
 
 test('rejects unmatched taps and competing playback pulses', () => {

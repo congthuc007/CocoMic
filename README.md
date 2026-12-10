@@ -97,6 +97,8 @@ Trong lúc YouTube ở màn hình trước, theo dõi ADB để xem đường â
 
 Để tính nhanh, mở **Đo độ trễ từ bản ghi** trên trang web CocoMic hoặc thêm `/latency` vào địa chỉ máy chủ. Tệp âm thanh được giải mã và phân tích trong trình duyệt. Chỉ bật mic cần thử, chọn **Gốc**, rồi gõ cách nhau khoảng hai giây. Kiểm tra từng cặp xung trên biểu đồ và bỏ chọn các cặp nghi là tiếng dội phòng. Có thể ghi đối chứng khi tắt tiếng CocoMic để nhận ra tiếng dội có sẵn trong phòng.
 
+Sau khi chọn ít nhất năm cặp hợp lệ, chọn **Loa máy** hoặc **Loa Bluetooth** rồi lưu. Trang giữ kết quả mới nhất của từng đầu ra trong trình duyệt và tính chênh lệch giữa hai trung vị. Dùng **Tải CSV** để lưu số đo từng lần gõ trước khi thay một kết quả.
+
 | Đầu ra | YouTube và giọng | Trung vị Android | Trung vị âm học | Hú hoặc gián đoạn |
 | --- | --- | --- | --- | --- |
 | Loa máy | Chờ thử | — | — | — |

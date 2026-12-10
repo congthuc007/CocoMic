@@ -19,7 +19,7 @@ Unit test Android kiểm tra ước tính độ trễ, bộ trộn PCM, an toàn
 
 `test:webkit` kiểm tra trang mic, chữ ký và thông báo tương thích trên WebKit desktop. Phần thu mic Safari cần kiểm tra trực tiếp trên iPhone.
 
-`test:latency` kiểm tra bản ghi WAV với độ trễ đã biết, bỏ qua cặp xung mơ hồ, cập nhật trung vị khi người dùng bỏ chọn và chính sách chặn gửi bản ghi từ trang đo.
+`test:latency` kiểm tra bản ghi WAV với độ trễ đã biết, bỏ qua cặp xung mơ hồ, cập nhật trung vị khi người dùng bỏ chọn và chính sách chặn gửi bản ghi từ trang đo. Test trình duyệt còn kiểm tra lưu riêng hai đầu ra, đồng bộ giữa các tab, tải lại kết quả và xuất CSV có đủ các cặp xung được chọn.
 
 ### Kiểm tra đầu-cuối trên máy ảo Android
 
