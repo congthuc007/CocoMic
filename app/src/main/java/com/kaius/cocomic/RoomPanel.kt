@@ -27,7 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
@@ -37,7 +40,7 @@ import kotlin.math.roundToInt
 
 @Composable
 internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean, onAddress: (String) -> Unit,
-    onLocal: (Boolean) -> Unit, onCreate: () -> Unit) {
+    onLocal: (Boolean) -> Unit, onCreate: () -> Unit, checking: Boolean, check: RoomServerCheck?, onCheck: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Mic không dây", style = MaterialTheme.typography.titleMedium)
@@ -51,7 +54,18 @@ internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean,
                     modifier = Modifier.padding(end = 10.dp))
                 Text("Dùng thêm mic máy chính")
             }
-            Button(onClick = onCreate, enabled = enabled && address.isNotBlank()) { Text("Tạo phòng") }
+            OutlinedButton(onClick = onCheck, enabled = enabled && !checking && address.isNotBlank()) {
+                Text("Kiểm tra máy chủ")
+            }
+            if (checking || check != null) {
+                Text(
+                    if (checking) "Đang kiểm tra máy chủ…" else check?.message.orEmpty(),
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = if (checking || check == RoomServerCheck.READY) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.error,
+                )
+            }
+            Button(onClick = onCreate, enabled = enabled && !checking && address.isNotBlank()) { Text("Tạo phòng") }
         }
     }
 }

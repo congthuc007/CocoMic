@@ -15,7 +15,7 @@ npm --prefix signaling-server run test:browser
 npm --prefix signaling-server run test:webkit
 ```
 
-Unit test Android kiểm tra ước tính độ trễ, bộ trộn PCM, an toàn khi đổi đường ra, vị trí nút nổi và DSP. Các bài test Node kiểm tra duyệt mic, giới hạn phòng, ngắt riêng một mic, kết nối lại, chứng chỉ LAN và đường truyền RTP của Chromium. `test:lan` dùng OpenSSL để tạo CA tạm, kiểm tra HTTPS và WSS xác thực được với CA đó, rồi dọn chứng chỉ thử.
+Unit test Android kiểm tra ước tính độ trễ, bộ trộn PCM, an toàn khi đổi đường ra, vị trí nút nổi, DSP và phản hồi kiểm tra máy chủ. Các bài test Node kiểm tra duyệt mic, giới hạn phòng, ngắt riêng một mic, kết nối lại, chứng chỉ LAN và đường truyền RTP của Chromium. `test:lan` dùng OpenSSL để tạo CA tạm, kiểm tra HTTPS và WSS xác thực được với CA đó, rồi dọn chứng chỉ thử.
 
 `test:webkit` kiểm tra trang mic, chữ ký và thông báo tương thích trên WebKit desktop. Phần thu mic Safari cần kiểm tra trực tiếp trên iPhone.
 
@@ -33,7 +33,7 @@ $env:COCOMIC_ADB_SERIAL = 'emulator-5568'
 npm --prefix signaling-server run test:android
 ```
 
-Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật lại và dừng mic. Bài test mic web chạy hai trình duyệt Chromium với nguồn mic giả lập rồi xác nhận cả hai mic kết nối và mixer Android nhận PCM. Android instrument, Node và Chromium chạy trên cùng máy tính. Nhật ký **WebRTC PCM reached AudioTrack** xuất hiện khi một phòng chỉ dùng mic web bắt đầu chuyển PCM có tín hiệu vào đầu ra đã chọn.
+Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật lại và dừng mic. Bài test mic web kiểm tra phản hồi máy chủ và nút mở trang đo, sau đó chạy hai trình duyệt Chromium với nguồn mic giả lập để xác nhận cả hai mic kết nối và mixer Android nhận PCM. Android instrument, Node và Chromium chạy trên cùng máy tính. Nhật ký **WebRTC PCM reached AudioTrack** xuất hiện khi một phòng chỉ dùng mic web bắt đầu chuyển PCM có tín hiệu vào đầu ra đã chọn.
 
 Để lặp lại bài test với mic tích hợp và hai mic web cùng hoạt động trong 60 giây, dùng các biến sau rồi chạy lại `test:android`.
 

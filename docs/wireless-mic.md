@@ -46,13 +46,13 @@ Caddy lấy chứng chỉ HTTPS và chuyển tiếp trang mic, `/health` và Web
 ## Tạo phòng và hát
 
 1. Nối hai điện thoại vào cùng Wi-Fi hoặc hotspot. Nếu dùng loa Bluetooth, chọn loa làm đầu ra media trên Android.
-2. Trong CocoMic, chọn **Loa máy** hoặc **Loa Bluetooth**, nhập `https://<tên-miền>` rồi nhấn **Tạo phòng**. Bật **Dùng thêm mic máy chính** trước khi tạo phòng nếu muốn hát bằng cả mic tích hợp.
+2. Trong CocoMic, chọn **Loa máy** hoặc **Loa Bluetooth** và nhập địa chỉ HTTPS của máy chủ. Nhấn **Kiểm tra máy chủ** để kiểm tra kết nối và chứng chỉ, rồi nhấn **Tạo phòng**. Bật **Dùng thêm mic máy chính** trước khi tạo phòng nếu muốn hát bằng cả mic tích hợp.
 3. Quét mã QR hoặc gửi **Chia sẻ liên kết** sang điện thoại làm mic. Mở liên kết trong Safari hoặc Chrome và nhấn **Tham gia phòng**. Trên Android, xác nhận tên mic rồi nhấn **Chấp nhận**.
 4. Trên điện thoại phụ, nhấn **Bật mic**, cấp quyền và giữ trang mở. Trên Android, nhấn **Mở YouTube** để thử nhạc và giọng phát qua cùng loa.
 5. Thử tối đa bốn mic web. Chỉnh **Mức giọng** hoặc **Tắt tiếng** ở từng dòng mic, rồi xác nhận các kênh còn lại vẫn phát. Nút **Ngắt mic** loại riêng một điện thoại khỏi phòng.
 6. Ngắt mạng tạm thời và quan sát kết nối lại. Máy chủ giữ phiên khoảng 25 giây để điện thoại xác thực lại. Đường truyền WebRTC đang hoạt động có thể tiếp tục trong lúc WebSocket kết nối lại. Sau khi hết phiên, người hát cần tham gia lại bằng liên kết phòng còn hiệu lực.
 
-Khi kết nối, CocoMic hiển thị RTT và tỷ lệ mất gói nếu WebRTC báo số liệu. Các số này mô tả đường truyền mạng. Để đo từ lúc thu giọng đến khi loa phát ra, dùng trang **Đo độ trễ từ bản ghi** ở địa chỉ máy chủ kèm `/latency` và làm theo [cách đo âm học](../README.md#đo-độ-trễ).
+Khi kết nối, CocoMic hiển thị RTT và tỷ lệ mất gói nếu WebRTC báo số liệu. Các số này mô tả đường truyền mạng. Để đo từ lúc thu giọng đến khi loa phát ra, nhấn **Mở trang đo âm học** trong **Chẩn đoán âm thanh** và làm theo [cách đo âm học](../README.md#đo-độ-trễ).
 
 Nếu mic vào phòng nhưng kết nối audio thất bại, kiểm tra cách ly thiết bị trên Wi-Fi, mạng khách, cấu hình hotspot và quyền mạng của trình duyệt. Phòng dùng ICE trực tiếp trên mạng chung. Giữ tên miền của máy chủ ghi đúng trong cấu hình, trong địa chỉ nhập ở Android và trong URL mở bằng trình duyệt.
 

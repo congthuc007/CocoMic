@@ -1,8 +1,12 @@
 package com.kaius.cocomic
 
 import android.Manifest
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PatternMatcher
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -47,6 +51,11 @@ class CocoMicSmokeTest {
         val includeHost = InstrumentationRegistry.getArguments().getString("cocomicIncludeHost") == "true"
         val hold = InstrumentationRegistry.getArguments().getString("cocomicHoldSeconds")?.toIntOrNull()?.coerceIn(0, 300) ?: 0
         ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(requireNotNull(endpoint))
+        ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
+        ui.waitUntil(10_000) {
+            ui.onAllNodesWithText("Máy chủ CocoMic đã phản hồi.").fetchSemanticsNodes().isNotEmpty()
+        }
+        verifyMeasurementLink(endpoint)
         if (includeHost) ui.onNodeWithText("Dùng thêm mic máy chính").performScrollTo().performClick()
         ui.onNodeWithText("Tạo phòng").performScrollTo().performClick()
         ui.waitUntil(15_000) { MicService.current.value.room?.joinUrl != null }
@@ -74,6 +83,21 @@ class CocoMicSmokeTest {
             assertTrue("There should be a measurable PCM signal at least every five seconds", now - audibleAt < 5_000)
         }
         stop("Đóng phòng")
+    }
+
+    private fun verifyMeasurementLink(endpoint: String) {
+        val url = Uri.parse(endpoint)
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+            addDataScheme(requireNotNull(url.scheme))
+            addDataAuthority(requireNotNull(url.host), url.port.toString())
+            addDataPath("/latency", PatternMatcher.PATTERN_LITERAL)
+        }
+        val monitor = instrument.addMonitor(filter, null, true)
+        try {
+            ui.onNodeWithText("Mở trang đo âm học").performScrollTo().performClick()
+            assertEquals(1, monitor.hits)
+        } finally { instrument.removeMonitor(monitor) }
     }
 
     private fun wirelessAudioReady(): Boolean {

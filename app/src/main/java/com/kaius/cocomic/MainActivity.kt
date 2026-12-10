@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,8 @@ class MainActivity : ComponentActivity() {
     private var gain by mutableIntStateOf(DEFAULT_GAIN)
     private var notice by mutableStateOf<String?>(null)
     private var serverAddress by mutableStateOf("")
+    private var serverCheckTarget by mutableStateOf<HttpUrl?>(null)
+    private var serverCheckResult by mutableStateOf<RoomServerCheck?>(null)
     private var includeHostMic by mutableStateOf(false)
     private var pendingRoomOrigin: HttpUrl? = null
 
@@ -84,6 +87,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by MicService.current.collectAsState()
             val idle = state.session == Session.IDLE
+            LaunchedEffect(serverCheckTarget, idle) {
+                val target = serverCheckTarget ?: return@LaunchedEffect
+                if (!idle) {
+                    serverCheckTarget = null
+                    return@LaunchedEffect
+                }
+                val check = checkRoomServer(target)
+                if (serverCheckTarget != target || MicService.current.value.session != Session.IDLE) return@LaunchedEffect
+                serverCheckResult = check
+                serverCheckTarget = null
+                if (check == RoomServerCheck.READY) rememberServer(target)
+            }
             val running = state.session == Session.RUNNING
             val micGain = if (idle) gain else state.gain
             val route = state.output ?: selected
@@ -137,8 +152,8 @@ class MainActivity : ComponentActivity() {
                         if (running) OutlinedButton(onClick = ::toggleOverlay) {
                             Text(if (state.overlay) "Ẩn nút nổi" else "Hiện nút nổi khi hát")
                         }
-                        if (idle) RoomSetup(serverAddress, !pendingStart, includeHostMic,
-                            { serverAddress = it }, { includeHostMic = it }, ::startRoom)
+                        if (idle) RoomSetup(serverAddress, !pendingStart, includeHostMic, ::editServer,
+                            { includeHostMic = it }, ::startRoom, serverCheckTarget != null, serverCheckResult, ::checkServer)
                         Text("Mức giọng hát $micGain%", style = MaterialTheme.typography.titleMedium)
                         Slider(value = micGain.toFloat(), valueRange = 0f..100f,
                             enabled = idle || running,
@@ -184,6 +199,9 @@ class MainActivity : ComponentActivity() {
                                     else -> "Độ trễ ước tính: chưa có timestamp hợp lệ"
                                 })
                                 Text("Lần thiếu mẫu ở đầu ra: ${info.underruns}")
+                                if (appSignalingOrigin(serverAddress) != null) {
+                                    OutlinedButton(onClick = ::openAcousticMeasurement) { Text("Mở trang đo âm học") }
+                                }
                             }
                         }
                         (notice ?: state.message)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -224,12 +242,39 @@ class MainActivity : ComponentActivity() {
         notice = null
         val origin = appSignalingOrigin(serverAddress)
         if (origin == null) {
-            notice = "Nhập địa chỉ HTTPS của máy chủ, ví dụ https://mic.example.com."
+            serverCheckResult = RoomServerCheck.INVALID_ADDRESS
             return
         }
+        rememberServer(origin)
+        if (includeHostMic) requestMic(origin) else startMic(origin)
+    }
+
+    private fun editServer(address: String) {
+        serverCheckTarget = null
+        serverCheckResult = null
+        serverAddress = address
+    }
+
+    private fun checkServer() {
+        notice = null
+        val origin = appSignalingOrigin(serverAddress)
+        serverCheckResult = if (origin == null) RoomServerCheck.INVALID_ADDRESS else null
+        serverCheckTarget = origin
+    }
+
+    private fun rememberServer(origin: HttpUrl) {
         serverAddress = origin.toString()
         getPreferences(MODE_PRIVATE).edit().putString(MicService.ORIGIN, serverAddress).apply()
-        if (includeHostMic) requestMic(origin) else startMic(origin)
+    }
+
+    private fun openAcousticMeasurement() {
+        val origin = appSignalingOrigin(serverAddress) ?: return
+        val page = origin.newBuilder().encodedPath("/latency").build()
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.toString())))
+        } catch (_: ActivityNotFoundException) {
+            notice = "Chưa tìm thấy trình duyệt để mở trang đo âm học."
+        }
     }
 
     private fun commandPeer(action: String, id: String) {
