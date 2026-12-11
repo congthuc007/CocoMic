@@ -4,7 +4,7 @@
 
 CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mic tích hợp hoặc nhận mic từ tối đa bốn điện thoại mở Safari hoặc Chrome. Người hát vào phòng bằng QR, còn máy chính chỉnh từng mic và phát giọng qua cùng đầu ra media với YouTube. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
-**Bản thử hiện tại `0.4.0`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest). Xem [trang mic GitHub Pages](https://congthuc007.github.io/CocoMic/), [kiến trúc](docs/architecture.md) và [kịch bản kiểm thử](docs/testing.md).
+**Bản thử hiện tại `0.4.1`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest). Xem [trang mic GitHub Pages](https://congthuc007.github.io/CocoMic/), [kiến trúc](docs/architecture.md) và [kịch bản kiểm thử](docs/testing.md).
 
 ## Giao diện
 
@@ -113,6 +113,7 @@ Mục tiêu gần hoặc dưới **70 ms** trong PDF là mốc đối chiếu kh
 | Bật mic nhưng không nghe giọng | Kiểm tra quyền mic, thanh tín hiệu, mức giọng và **Đầu ra thực tế**. Chọn đúng đầu ra media trong Android, rồi bỏ tắt tiếng nếu app đang tắt tiếng. |
 | Mở YouTube không được | Cài hoặc bật ứng dụng YouTube chính thức trên máy chính. |
 | Tiếng hú hoặc lặp to dần | Nhấn **Tắt tiếng** hoặc **Tắt mic**, giảm âm lượng media và mức giọng trước khi thử lại. Với loa rời, đặt loa xa mic hơn. |
+| Mic web nhỏ hơn nhạc | Tăng **Mức giọng hát** để nâng toàn bộ giọng. Nếu chỉ một mic nhỏ, tăng **Mức giọng** ở dòng mic đó, tối đa 200%. |
 | Độ trễ chưa có số | Kiểm tra mic và đầu ra đã đúng, đợi luồng chạy ổn định rồi xem lại. Nếu Android vẫn chưa báo timestamp hợp lệ, dùng phép đo âm học. |
 | ADB hiện `unauthorized` | Mở khóa điện thoại và chấp nhận yêu cầu USB debugging, rồi chạy lại `adb devices -l`. |
 

@@ -203,7 +203,7 @@ internal class RtcRoom(
 
     fun gain(id: String, percent: Int) = submit {
         val member = members[id] ?: return@submit
-        level(member, member.info.copy(gain = percent.coerceIn(0, 100)))
+        level(member, member.info.copy(gain = percent.coerceIn(0, MAX_WEB_MIC_GAIN)))
     }
 
     fun preset(id: String, preset: VoicePreset) = submit {

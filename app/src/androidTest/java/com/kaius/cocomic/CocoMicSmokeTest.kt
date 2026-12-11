@@ -216,6 +216,7 @@ class CocoMicSmokeTest {
             }
             val room = requireNotNull(MicService.current.value.room)
             val url = requireNotNull(room.joinUrl) { room.message ?: "Missing first QR" }
+            assertEquals(DEFAULT_WEB_GAIN, MicService.current.value.gain)
             val bitmap = ui.onNodeWithContentDescription("Mã QR ghép mic hai chiều").performScrollTo()
                 .captureToImage().asAndroidBitmap()
             val pixels = IntArray(bitmap.width * bitmap.height)

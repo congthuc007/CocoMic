@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
     private var selected by mutableStateOf(Output.SPEAKER)
     private var pendingStart by mutableStateOf(false)
     private var gain by mutableIntStateOf(DEFAULT_GAIN)
+    private var webGain by mutableIntStateOf(DEFAULT_WEB_GAIN)
     private var notice by mutableStateOf<String?>(null)
     private var serverAddress by mutableStateOf("")
     private var serverCheckTarget by mutableStateOf<HttpUrl?>(null)
@@ -98,7 +99,9 @@ class MainActivity : ComponentActivity() {
         val session = MicService.current.value
         selected = session.output ?: savedInstanceState?.getString(MicService.ROUTE)?.let(Output::valueOf) ?: Output.SPEAKER
         pendingStart = savedInstanceState?.getBoolean("permission_pending") ?: false
-        gain = if (session.session == Session.IDLE) savedInstanceState?.getInt(MicService.GAIN, session.gain) ?: session.gain else session.gain
+        gain = if (!session.webOnly && session.session != Session.IDLE) session.gain
+        else savedInstanceState?.getInt(MicService.GAIN, DEFAULT_GAIN) ?: session.gain.takeUnless { session.webOnly } ?: DEFAULT_GAIN
+        webGain = if (session.webOnly) session.gain else savedInstanceState?.getInt("web_gain", DEFAULT_WEB_GAIN) ?: DEFAULT_WEB_GAIN
         volumeControlStream = AudioManager.STREAM_MUSIC
 
         setContent {
@@ -181,7 +184,7 @@ class MainActivity : ComponentActivity() {
                             onValueChange = { value ->
                                 val next = value.roundToInt()
                                 if (next != micGain) {
-                                    gain = next
+                                    if (state.webOnly) webGain = next else gain = next
                                     if (running) startService(MicService.command(this@MainActivity, MicService.GAIN)
                                         .putExtra(MicService.GAIN, next))
                                 }
@@ -243,6 +246,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(MicService.ROUTE, selected.name)
         outState.putInt(MicService.GAIN, gain)
+        outState.putInt("web_gain", webGain)
         outState.putString(MicService.ORIGIN, serverAddress)
         outState.putBoolean("include_host_mic", includeHostMic)
         outState.putString("room_mode", roomMode.name)
@@ -409,7 +413,8 @@ class MainActivity : ComponentActivity() {
     private fun startMic(origin: HttpUrl?, localInRoom: Boolean = false, hostLan: Boolean = false, qrMode: Boolean = false) {
         pendingStart = false
         try {
-            MicService.start(this, selected, gain, origin, localInRoom, hostLan, qrMode)
+            val webOnly = (origin != null || hostLan || qrMode) && !localInRoom
+            MicService.start(this, selected, if (webOnly) webGain else gain, origin, localInRoom, hostLan, qrMode)
         } catch (error: IllegalStateException) {
             notice = "Không khởi động được mic. Hãy mở lại CocoMic rồi thử lại."
             return

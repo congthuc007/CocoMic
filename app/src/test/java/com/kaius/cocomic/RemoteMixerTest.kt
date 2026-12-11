@@ -6,6 +6,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RemoteMixerTest {
@@ -52,6 +53,18 @@ class RemoteMixerTest {
         val block = shortArrayOf(400, 400)
         mixer.render(block, includeLocal = true)
         assertArrayEquals(shortArrayOf(500, 300), block)
+    }
+
+    @Test fun `boosts a quiet web mic and limits strong peaks symmetrically`() {
+        val mixer = RemoteMixer()
+        val source = mixer.add("one").apply { gain = 2f }
+        source.offer(buffer(4_000, -4_000, 30_000, -30_000), 16, 48_000, 1, 4)
+        val block = ShortArray(4)
+        mixer.render(block)
+        assertEquals(8_000, block[0].toInt())
+        assertEquals(-8_000, block[1].toInt())
+        assertTrue(block[2].toInt() in 30_001..32_766)
+        assertEquals(-block[2].toInt(), block[3].toInt())
     }
 
     @Test fun `requires a clean HTTPS origin for signaling`() {

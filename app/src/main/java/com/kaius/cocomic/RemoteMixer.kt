@@ -2,6 +2,10 @@ package com.kaius.cocomic
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.withSign
+
+internal const val MAX_WEB_MIC_GAIN = 200
 
 internal class RemoteMixer {
     @Volatile private var channels = emptyMap<String, RemotePcm>()
@@ -65,8 +69,16 @@ internal class RemotePcm {
             processor.configure(VoiceEffects(next))
             lastPreset = next
         }
-        for (index in output.indices) output[index] +=
-            (processor.process(block[index] / 32_768f) * 32_768f * level).toInt()
+        for (index in output.indices) {
+            val sample = processor.process(block[index] / 32_768f) * level
+            val magnitude = abs(sample)
+            // Keep normal gain linear. As boosted peaks approach full scale, ease them into the ceiling.
+            val limited = if (level > 1f && magnitude > 0.75f) {
+                val over = magnitude - 0.75f
+                (0.75f + 0.25f * over / (0.25f + over)).withSign(sample)
+            } else sample
+            output[index] += (limited * 32_768f).toInt()
+        }
     }
 
     @Synchronized

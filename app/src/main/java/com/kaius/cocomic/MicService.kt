@@ -26,6 +26,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal enum class Session { IDLE, STARTING, RUNNING, STOPPING }
 
 internal const val DEFAULT_GAIN = 15
+internal const val DEFAULT_WEB_GAIN = 60
 
 internal data class LanTrust(val name: String, val certificate: ByteArray, val appleProfile: ByteArray, val fingerprint: String)
 
@@ -35,6 +36,7 @@ internal data class MicState(
     val session: Session = Session.IDLE,
     val output: Output? = null,
     val gain: Int = DEFAULT_GAIN,
+    val webOnly: Boolean = false,
     val muteReason: MuteReason = MuteReason.NONE,
     val diagnostics: Diagnostics = Diagnostics(),
     val message: String? = null,
@@ -120,6 +122,7 @@ class MicService : Service() {
         val remote = if (origin != null || hostLan || qrMode) RemoteMixer() else null
         val captureLocal = remote == null || intent.getBooleanExtra(LOCAL_IN_ROOM, false)
         val starting = MicState(session = Session.STARTING, output = output, gain = gain,
+            webOnly = !captureLocal,
             room = if (remote != null) WirelessRoom(qrMode = qrMode, qrCreating = qrMode) else null)
         state.value = starting
         try {
@@ -324,7 +327,8 @@ class MicService : Service() {
             closeOverlay()
             closeRoom()
             if (message != null) Log.w("CocoMic", message)
-            state.value = MicState(gain = state.value.gain, message = message)
+            val previous = state.value
+            state.value = MicState(gain = if (previous.webOnly) DEFAULT_GAIN else previous.gain, message = message)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -370,7 +374,10 @@ class MicService : Service() {
         closeOverlay()
         closeRoom()
         active?.stop()
-        if (active != null) state.value = MicState(gain = state.value.gain)
+        if (active != null) {
+            val previous = state.value
+            state.value = MicState(gain = if (previous.webOnly) DEFAULT_GAIN else previous.gain)
+        }
         mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -421,8 +428,10 @@ class MicService : Service() {
             hostLan: Boolean, qrMode: Boolean) {
             if (state.value.session != Session.IDLE) return
             val previous = state.value
+            val wireless = origin != null || hostLan || qrMode
             state.value = MicState(session = Session.STARTING, output = output, gain = gain,
-                room = if (origin != null || hostLan || qrMode) WirelessRoom(qrMode = qrMode, qrCreating = qrMode) else null)
+                webOnly = wireless && !localInRoom,
+                room = if (wireless) WirelessRoom(qrMode = qrMode, qrCreating = qrMode) else null)
             try {
                 context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain)
                     .putExtra(ORIGIN, origin?.toString()).putExtra(LOCAL_IN_ROOM, localInRoom)

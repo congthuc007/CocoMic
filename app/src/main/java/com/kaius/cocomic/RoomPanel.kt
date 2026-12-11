@@ -189,7 +189,7 @@ private fun MicControls(mic: WirelessMic, admit: (String) -> Unit, kick: (String
     if (!pending) {
         var level by remember(mic.gain) { mutableIntStateOf(mic.gain) }
         Text("Mức giọng $level%")
-        Slider(level.toFloat(), { level = it.roundToInt() }, valueRange = 0f..100f,
+        Slider(level.toFloat(), { level = it.roundToInt() }, valueRange = 0f..MAX_WEB_MIC_GAIN.toFloat(),
             onValueChangeFinished = { gain(mic.id, level) })
         PresetPicker(mic.preset, "Hiệu ứng mic") { preset(mic.id, it) }
     }
