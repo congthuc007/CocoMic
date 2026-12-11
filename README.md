@@ -1,14 +1,25 @@
 # CocoMic
 
+<img src="app/src/main/res/drawable-nodpi/cocomic_icon.png" alt="Logo CocoMic" width="96">
+
 CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mic tích hợp hoặc nhận mic từ tối đa bốn điện thoại mở Safari hoặc Chrome. Người hát vào phòng bằng QR, còn máy chính chỉnh từng mic và phát giọng qua cùng đầu ra media với YouTube. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
-**Bản thử hiện tại `0.2.1`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest) hoặc xem [kịch bản kiểm thử](docs/testing.md).
+**Bản thử hiện tại `0.3.0`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest). Xem [hướng dẫn mic không dây](docs/wireless-mic.md), [kiến trúc](docs/architecture.md) và [kịch bản kiểm thử](docs/testing.md).
+
+## Giao diện
+
+<p>
+  <img src="docs/images/cocomic-home.png" alt="Màn hình chính CocoMic với chọn loa và chế độ Cùng Wi-Fi" width="235">
+  <img src="docs/images/cocomic-lan-room.png" alt="Phòng mic CocoMic có mã QR và nút gửi chứng chỉ cho Android hoặc iPhone" width="235">
+</p>
+
+Ảnh chụp bản v0.3.0 trên máy ảo Android. Quét mã QR do máy chính tạo trong phiên của bạn.
 
 ## Dùng trên Android
 
 Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để dùng nút **Mở YouTube**. Để thử Bluetooth, ghép loa và chọn loa làm đầu ra media trong Android.
 
-Chọn APK `arm64-debug.apk` cho máy Android ARM 64-bit. Nếu chưa rõ kiến trúc của máy, chọn `universal-debug.apk`. Mở tệp `.apk` đã tải xong từ thư mục **Downloads** để cài.
+Chọn APK `arm64-install.apk` cho máy Android ARM 64-bit. Nếu chưa rõ kiến trúc của máy, chọn `universal-install.apk`. Mở tệp `.apk` đã tải xong từ thư mục **Tải xuống** để cài.
 
 1. Đặt âm lượng media thấp. Trong CocoMic, chọn **Loa máy** hoặc **Loa Bluetooth** theo đầu ra muốn thử.
 2. Nhấn **Bật mic** khi CocoMic đang hiển thị và cấp quyền mic. Để dùng nút **Tắt mic** từ thông báo, cho phép CocoMic gửi thông báo nếu Android hỏi.
@@ -59,24 +70,7 @@ adb logcat -s CocoMic:I
 
 ## Kiến trúc Android
 
-```mermaid
-flowchart LR
-    Mic[Mic tích hợp] --> Record[AudioRecord]
-    Record --> Track[AudioTrack · PCM mono 48 kHz]
-    Track --> Media[Đường media Android]
-    YouTube[Ứng dụng YouTube] --> Media
-    Media --> Phone[Loa điện thoại]
-    Media --> Bluetooth[Loa Bluetooth]
-```
-
-- `MainActivity` dùng Jetpack Compose cho giao diện, xin quyền mic và mở ứng dụng YouTube.
-- `MicService` quản lý vòng đời phiên, thông báo, mức giọng, tắt tiếng và trạng thái chẩn đoán.
-- `MicEngine` thu và phát PCM 16-bit mono ở 48 kHz theo khối 10 ms. Engine ưu tiên mic tích hợp, đọc đầu ra thực tế và phát qua luồng media chung của Android.
-- `MicOutputGate` giữ giọng hát tắt tiếng khi thiết bị âm thanh đổi hoặc mất kết nối. Sau khi khôi phục đường âm thanh phù hợp, người hát chủ động bật tiếng lại.
-- `VoiceProcessor` xử lý lọc tần thấp, EQ, noise gate, compressor, echo, reverb và giới hạn biên độ. Chế độ giảm hú tùy chọn dùng bộ lọc notch cho tần số ổn định được phát hiện.
-- `Latency.kt` quy timestamp thu và phát về cùng vị trí mẫu PCM, lọc timestamp không hợp lệ và tính trung vị của tối đa 25 mẫu gần nhất trên đường âm thanh hiện tại.
-
-CocoMic giữ mẫu mic trong bộ nhớ để phát trực tiếp, không lưu bản ghi. YouTube tự phát nhạc trong ứng dụng chính thức. Điều khiển **Mức giọng hát** chỉ chỉnh mic, còn nút âm lượng của điện thoại chỉnh âm lượng media chung.
+Ở chế độ **Cùng Wi-Fi**, điện thoại chính phục vụ trang mic qua HTTPS, ghép phòng qua WebSocket và nhận giọng trực tiếp từ trình duyệt qua WebRTC. Bộ trộn trên Android xử lý mic tích hợp và mic web, rồi phát giọng qua đầu ra media đang dùng cho YouTube. [Sơ đồ luồng, vòng đời phòng và các thành phần](docs/architecture.md)
 
 ## Kiểm tra trên thiết bị thật
 
@@ -135,4 +129,4 @@ Xem [hồ sơ thiết kế kỹ thuật](Pocket_Karaoke.pdf) để đọc kiến
 
 ## Tác giả
 
-**Nguyễn Công Thức**
+**Nguyễn Công Thức** · **Kaius** · [@congthuc007 trên GitHub](https://github.com/congthuc007)

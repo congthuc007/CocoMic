@@ -1,0 +1,55 @@
+# Kiến trúc CocoMic
+
+CocoMic v0.3 chạy trên điện thoại Android chính. Điện thoại này tạo phòng, phục vụ trang mic, nhận và trộn giọng, rồi đưa giọng ra đầu ra media Android. Máy phụ chỉ cần trình duyệt. Chế độ **Cùng Wi-Fi** dùng được khi mạng nội bộ không có Internet. YouTube cần kết nối riêng để phát nội dung trực tuyến. [Cách tạo phòng và cài chứng chỉ](wireless-mic.md#dùng-điện-thoại-android-làm-máy-chủ)
+
+## Hai luồng kết nối trong mạng nội bộ
+
+```mermaid
+flowchart LR
+    Browser["Safari hoặc Chrome trên máy phụ"]
+    subgraph Host["CocoMic trên Android chính"]
+        LAN["Máy chủ HTTPS và WebSocket"]
+        RTC["Đầu nhận WebRTC"]
+        Audio["Bộ trộn PCM và hiệu ứng"]
+        Local["Mic tích hợp, tùy chọn"]
+        LAN <-->|"Duyệt mic, SDP và ICE"| RTC
+        RTC -->|"PCM từng mic"| Audio
+        Local --> Audio
+    end
+    Browser <-->|"HTTPS tải trang, WSS ghép phòng"| LAN
+    Browser -->|"Giọng qua WebRTC"| RTC
+    Audio --> Media["Đường media Android"]
+    YouTube["Ứng dụng YouTube"] --> Media
+    Media --> Output["Loa máy hoặc Bluetooth"]
+```
+
+- **Trang và báo hiệu.** Máy chính lấy IPv4 nội bộ, mở cổng HTTPS và tạo URL phòng để đưa vào QR. Trình duyệt tải trang từ app và dùng WebSocket để gửi yêu cầu vào phòng, trao đổi SDP và ICE. Máy chính xác nhận từng mic trước khi truyền giọng.
+- **Âm thanh.** WebRTC gửi giọng trực tiếp từ trình duyệt về Android qua mạng chung. CocoMic dùng ICE trực tiếp và hiện hoạt động trong phạm vi các thiết bị có thể kết nối với nhau. Mạng khách hoặc Wi-Fi bật cách ly thiết bị có thể chặn cả việc mở trang lẫn đường âm thanh.
+
+## HTTPS và vòng đời phòng
+
+1. Android tạo một CA riêng cho lần cài CocoMic. Khóa CA nằm trong Android Keystore. App chỉ chia sẻ chứng chỉ công khai hoặc hồ sơ iPhone chứa chứng chỉ để máy phụ tin cậy.
+2. Khi mở phòng, app cấp chứng chỉ máy chủ cho đúng IP nội bộ hiện tại. Máy phụ cài CA một lần cho máy chính đó. Phòng mới dùng cùng CA, kể cả khi IP thay đổi. Đổi mạng khi đang hát thì đóng và tạo lại phòng. Xóa dữ liệu hoặc cài lại app có thể đổi CA.
+3. QR mang link HTTPS và mã phòng ngẫu nhiên. Mỗi mic nhận thông tin khôi phục riêng. Một phòng có tối đa bốn mic và giữ phiên báo hiệu trong khoảng 25 giây khi một đầu mất kết nối. Phòng hết hạn sau bốn giờ.
+4. `MicService` chạy tiền cảnh để giữ phiên khi Android mở YouTube. Đóng phòng sẽ dừng bộ trộn và đóng máy chủ nội bộ. Mẫu âm thanh chỉ nằm trong bộ nhớ phục vụ phát trực tiếp.
+
+## Thành phần mã nguồn
+
+| Thành phần | Trách nhiệm |
+| --- | --- |
+| `MainActivity`, `RoomPanel` | Chọn đầu ra và chế độ phòng, mở QR, chia sẻ chứng chỉ, duyệt và điều chỉnh từng mic. |
+| `MicService` | Quản lý phiên tiền cảnh, thông báo, điều khiển nổi, máy chủ LAN và vòng đời âm thanh. |
+| `LanRoomServer`, `LanCertificates`, `LanSignaling` | Phục vụ tài nguyên web đóng gói trong APK, tạo chứng chỉ HTTPS, xác thực và chuyển tiếp báo hiệu của phòng. |
+| `web-mic/`, `RtcRoom` | Trình duyệt thu mic, kết nối WebRTC và gửi giọng. Android xử lý từng kết nối, nhận PCM và thu thập RTT hoặc mất gói khi WebRTC có số liệu. |
+| `RemoteMixer`, `MicEngine`, `VoiceProcessor`, `MicOutputGate` | Trộn và xử lý PCM 16-bit mono ở 48 kHz theo khối 10 ms. Khi mất hoặc đổi đường âm thanh, giọng giữ trạng thái tắt tiếng đến khi người dùng khôi phục đầu ra và bật lại. |
+| `Latency.kt`, `web-mic/latency*` | Ước tính độ trễ đường mic tích hợp từ timestamp Android và đo âm học bằng bản ghi trên thiết bị khác. RTT WebRTC đo đường mạng. |
+
+Android trộn giọng CocoMic và nhạc YouTube ở đầu ra media. Nút **Mức giọng hát** chỉ chỉnh giọng. Âm lượng media của điện thoại chỉnh đầu ra chung.
+
+## Chế độ máy chủ riêng
+
+Chế độ **Máy chủ riêng** dùng dịch vụ Node.js trong `signaling-server/` để phục vụ trang web và báo hiệu WebSocket. Cả máy chính và trình duyệt truy cập URL HTTPS của dịch vụ. Đường giọng vẫn đi trực tiếp giữa hai đầu WebRTC. Repo có Docker Compose và Caddy để triển khai chế độ này với tên miền HTTPS. [Cấu hình máy chủ riêng](wireless-mic.md#chạy-https-với-tên-miền-công-khai)
+
+## Xác minh
+
+Bộ test Android và Chromium kiểm tra việc tạo phòng LAN, HTTPS từ chối CA lạ và chấp nhận đúng CA, duyệt mic và PCM tới bộ trộn Android. Các bài test riêng kiểm tra ghép phòng qua Node, ngắt và khôi phục báo hiệu, cùng công cụ đo độ trễ. Cài hồ sơ trên iPhone thật, đầu ra Bluetooth và độ trễ âm học vẫn cần kiểm tra trên thiết bị thật. [Kịch bản kiểm thử](testing.md)
