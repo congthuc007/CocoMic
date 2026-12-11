@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val cocomicAbi = providers.gradleProperty("cocomicAbi").orNull
+require(cocomicAbi == null || cocomicAbi in setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")) {
+    "cocomicAbi must name one of the supported Android ABIs."
+}
+
 android {
     namespace = "com.kaius.cocomic"
     compileSdk = 34
@@ -11,9 +16,21 @@ android {
         applicationId = "com.kaius.cocomic"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        if (cocomicAbi != null) ndk.abiFilters.add(cocomicAbi)
+    }
+
+    packaging {
+        // Let Android extract the JNI libraries when users install the standalone APK.
+        jniLibs.useLegacyPackaging = true
+    }
+
+    signingConfigs.getByName("debug") {
+        enableV1Signing = true
+        enableV2Signing = true
+        enableV3Signing = true
     }
 
     compileOptions {

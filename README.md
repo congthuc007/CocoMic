@@ -2,11 +2,13 @@
 
 CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mic tích hợp hoặc nhận mic từ tối đa bốn điện thoại mở Safari hoặc Chrome. Người hát vào phòng bằng QR, còn máy chính chỉnh từng mic và phát giọng qua cùng đầu ra media với YouTube. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
-**Bản thử hiện tại `0.2.0`.** Xem [kịch bản kiểm thử](docs/testing.md) để chạy test tự động hoặc thử APK trên điện thoại.
+**Bản thử hiện tại `0.2.1`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest) hoặc xem [kịch bản kiểm thử](docs/testing.md).
 
 ## Dùng trên Android
 
 Yêu cầu Android 8.0 trở lên. Cài ứng dụng YouTube chính thức để dùng nút **Mở YouTube**. Để thử Bluetooth, ghép loa và chọn loa làm đầu ra media trong Android.
+
+Chọn APK `arm64-debug.apk` cho máy Android ARM 64-bit. Nếu chưa rõ kiến trúc của máy, chọn `universal-debug.apk`. Mở tệp `.apk` đã tải xong từ thư mục **Downloads** để cài.
 
 1. Đặt âm lượng media thấp. Trong CocoMic, chọn **Loa máy** hoặc **Loa Bluetooth** theo đầu ra muốn thử.
 2. Nhấn **Bật mic** khi CocoMic đang hiển thị và cấp quyền mic. Để dùng nút **Tắt mic** từ thông báo, cho phép CocoMic gửi thông báo nếu Android hỏi.
@@ -26,7 +28,7 @@ Mục **Hiệu ứng giọng hát** áp dụng lên phần giọng do CocoMic ph
 
 Cài JDK 17, Android SDK Platform 34, Build Tools 34.0.0 và Android Platform Tools (`adb`). Dự án có sẵn Gradle Wrapper. Trỏ `ANDROID_HOME` tới SDK hoặc mở thư mục gốc trong Android Studio để IDE cấu hình `local.properties`.
 
-Nếu chưa tải mã nguồn, dùng tài khoản GitHub có quyền vào repo riêng tư.
+Nếu chưa tải mã nguồn, clone repo từ GitHub.
 
 ```sh
 git clone https://github.com/congthuc007/CocoMic.git
@@ -46,6 +48,8 @@ Trên macOS hoặc Linux.
 ```
 
 APK debug nằm tại `app/build/outputs/apk/debug/app-debug.apk`. Bật USB debugging trên điện thoại, cắm USB và chấp nhận yêu cầu kết nối nếu máy hỏi. Khi `adb devices -l` hiện trạng thái `device`, cài APK và mở CocoMic trên điện thoại.
+
+Để build riêng cho ARM 64-bit, thêm `-PcocomicAbi=arm64-v8a` vào lệnh Gradle. Hai kiểu build dùng cùng đường dẫn đầu ra. Sao chép APK ra chỗ khác trước khi build kiểu còn lại nếu cần giữ cả hai bản.
 
 ```sh
 adb devices -l

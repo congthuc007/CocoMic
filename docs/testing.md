@@ -1,4 +1,4 @@
-# Kiểm thử CocoMic 0.2.0
+# Kiểm thử CocoMic 0.2.1
 
 GitHub Actions chạy build Android, lint, unit test và bộ test trình duyệt trên `main` và pull request. Kiểm thử có máy ảo dùng các lệnh ADB bên dưới. [Cấu hình kiểm thử tự động](../.github/workflows/verify.yml)
 
@@ -58,7 +58,7 @@ adb -s emulator-5568 reverse --remove tcp:18443
 
 ## Kiểm tra trên điện thoại thật
 
-1. Cài APK debug `0.2.0` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Xác nhận YouTube thực sự phát nhạc cùng giọng hát trong lúc CocoMic chạy nền.
+1. Cài APK debug `0.2.1` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Xác nhận YouTube thực sự phát nhạc cùng giọng hát trong lúc CocoMic chạy nền.
 2. Với từng đầu ra, ghi model điện thoại, phiên bản Android, model loa, ước tính trong app, trung vị đo âm học và hiện tượng hú hoặc đứt tiếng. Làm theo [cách đo độ trễ](../README.md#đo-độ-trễ).
 3. Thử một iPhone dùng Safari và một Android dùng Chrome trên cùng Wi-Fi, rồi thử mạng hotspot. Quét QR, nhận từng mic, chỉnh mức giọng, ngắt riêng một mic, thử khóa màn hình rồi mở lại. [Hướng dẫn máy chủ HTTPS](wireless-mic.md)
 4. Kiểm tra nút nổi trên YouTube, thoát app, xoay màn hình và kết nối lại loa. Thử các preset ở âm lượng thấp để đánh giá độ rõ, echo và khả năng giảm hú.
