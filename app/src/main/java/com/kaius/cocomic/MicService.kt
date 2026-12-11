@@ -21,12 +21,13 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal enum class Session { IDLE, STARTING, RUNNING, STOPPING }
 
 internal const val DEFAULT_GAIN = 15
 
-internal data class LanTrust(val name: String, val certificate: ByteArray, val appleProfile: ByteArray)
+internal data class LanTrust(val name: String, val certificate: ByteArray, val appleProfile: ByteArray, val fingerprint: String)
 
 private class LanAddressUnavailable : IllegalStateException()
 
@@ -39,6 +40,7 @@ internal data class MicState(
     val message: String? = null,
     val room: WirelessRoom? = null,
     val lanTrust: LanTrust? = null,
+    val iphoneSetupUrl: String? = null,
     val overlay: Boolean = false,
     val effects: VoiceEffects = VoiceEffects(),
 ) {
@@ -85,6 +87,8 @@ class MicService : Service() {
             EFFECTS -> if (engine == null) stopSelf() else setEffects(intent)
             OVERLAY -> if (engine == null) stopSelf() else toggleOverlay()
             REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
+            OPEN_IPHONE_SETUP -> if (engine != null) openIphoneSetup() else stopSelf()
+            CLOSE_IPHONE_SETUP -> if (engine != null) revokeIphoneSetup() else stopSelf()
             ADMIT, KICK, PEER_MUTE, PEER_GAIN, PEER_PRESET -> {
                 val peer = intent.getStringExtra(PEER)
                 val active = room
@@ -150,7 +154,8 @@ class MicService : Service() {
                     lanServer = server
                     val certificates = server.certificates
                     updateState(state.value.copy(lanTrust =
-                        LanTrust(certificates.caName, certificates.ca.encoded, certificates.appleProfile())))
+                        LanTrust(certificates.caName, certificates.ca.encoded,
+                            certificates.appleProfile(), certificates.caFingerprint)))
                     connectRoom(server.origin, remote, server)
                 }.onFailure { error ->
                     Log.w("CocoMic", "Cannot start LAN room", error)
@@ -166,9 +171,32 @@ class MicService : Service() {
         room = RtcRoom(applicationContext, origin, remote, local) { updated ->
             mainExecutorCompat {
                 val current = state.value
-                if (room != null && current.session != Session.STOPPING) updateState(current.copy(room = updated))
+                if (room != null && current.session != Session.STOPPING) {
+                    if (updated.joinUrl == null && current.iphoneSetupUrl != null) revokeIphoneSetup()
+                    updateState(state.value.copy(room = updated))
+                }
             }
         }.also { it.start() }
+    }
+
+    private fun openIphoneSetup() {
+        val current = state.value
+        if (current.session == Session.STOPPING) return
+        val link = current.room?.joinUrl?.toHttpUrlOrNull() ?: return
+        val url = lanServer?.openIphoneSetup(link)
+        if (url == null) {
+            updateState(current.copy(message = "Không mở được QR cài iPhone. Dùng Chia sẻ tệp hồ sơ để cài."))
+            return
+        }
+        updateState(current.copy(iphoneSetupUrl = url, message = null))
+        mainHandler.postDelayed({
+            if (state.value.iphoneSetupUrl == url) revokeIphoneSetup()
+        }, IPHONE_SETUP_MILLIS)
+    }
+
+    private fun revokeIphoneSetup() {
+        lanServer?.revokeIphoneSetup()
+        if (state.value.iphoneSetupUrl != null) updateState(state.value.copy(iphoneSetupUrl = null))
     }
 
     private fun closeRoom() {
@@ -211,6 +239,7 @@ class MicService : Service() {
         val active = engine
         if (active == null) { stopSelf(); return }
         closeOverlay()
+        revokeIphoneSetup()
         updateState(state.value.copy(session = Session.STOPPING, overlay = false))
         room?.close()
         active.stop()
@@ -349,6 +378,8 @@ class MicService : Service() {
         const val MUTE = "com.kaius.cocomic.MUTE"
         const val UNMUTE = "com.kaius.cocomic.UNMUTE"
         const val REFRESH_NOTIFICATION = "com.kaius.cocomic.REFRESH_NOTIFICATION"
+        const val OPEN_IPHONE_SETUP = "com.kaius.cocomic.OPEN_IPHONE_SETUP"
+        const val CLOSE_IPHONE_SETUP = "com.kaius.cocomic.CLOSE_IPHONE_SETUP"
         const val ADMIT = "com.kaius.cocomic.ADMIT"
         const val KICK = "com.kaius.cocomic.KICK"
         const val PEER = "peer"

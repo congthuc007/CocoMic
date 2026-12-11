@@ -8,8 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
@@ -19,6 +22,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -82,7 +86,8 @@ internal fun RoomSetup(address: String, localMode: Boolean, onMode: (Boolean) ->
 }
 
 @Composable
-internal fun RoomPanel(room: WirelessRoom, trust: LanTrust?, shareCertificate: (LanTrust, Boolean) -> Unit,
+internal fun RoomPanel(room: WirelessRoom, trust: LanTrust?, iphoneSetupUrl: String?,
+    onIphoneSetup: (Boolean) -> Unit, shareCertificate: (LanTrust, Boolean) -> Unit,
     share: (String) -> Unit, admit: (String) -> Unit, kick: (String) -> Unit,
     mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit, preset: (String, VoicePreset) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
@@ -95,15 +100,32 @@ internal fun RoomPanel(room: WirelessRoom, trust: LanTrust?, shareCertificate: (
                 if (qr != null) Image(qr, contentDescription = "Mã QR vào phòng CocoMic", Modifier.size(184.dp))
                 OutlinedButton(onClick = { share(link) }) { Text("Chia sẻ liên kết") }
                 trust?.let {
-                    Text("Lần đầu, gửi chứng chỉ qua kênh tin cậy cho máy phụ rồi quét QR.")
+                    Text("Lần đầu, cài chứng chỉ trên máy phụ để mở phòng qua HTTPS.")
                     Text("Tên chứng chỉ: ${it.name}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { onIphoneSetup(true) }) { Text("QR cài iPhone") }
                     OutlinedButton(onClick = { shareCertificate(it, false) }) { Text("Gửi chứng chỉ Android") }
-                    OutlinedButton(onClick = { shareCertificate(it, true) }) { Text("Gửi hồ sơ iPhone") }
+                    TextButton(onClick = { shareCertificate(it, true) }) { Text("Chia sẻ tệp hồ sơ iPhone") }
                 }
                 if (room.mics.isEmpty()) Text("Đang chờ điện thoại khác vào phòng.")
             } else if (room.message == null) Text("Đang kết nối máy chủ…")
             for (mic in room.mics) key(mic.id) { MicControls(mic, admit, kick, mute, gain, preset) }
         }
+    }
+    if (trust != null && iphoneSetupUrl != null) {
+        AlertDialog(
+            onDismissRequest = { onIphoneSetup(false) },
+            title = { Text("QR cài iPhone") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val qr = remember(iphoneSetupUrl) { createRoomQr(iphoneSetupUrl) }
+                    Image(qr, contentDescription = "Mã QR tải hồ sơ HTTPS trên iPhone", Modifier.size(184.dp))
+                    Text("Quét bằng Camera iPhone, mở Safari và tải hồ sơ. QR có hiệu lực 10 phút trên Wi-Fi tin cậy.")
+                    Text("Chứng chỉ: ${trust.name}")
+                    Text("SHA-256: ${trust.fingerprint}", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { onIphoneSetup(false) }) { Text("Đóng QR") } },
+        )
     }
 }
 

@@ -74,8 +74,14 @@ internal class LanRoomServer private constructor(
     private val listener: Channel,
     private val clients: DefaultChannelGroup,
     private val group: NioEventLoopGroup,
+    private val iphoneProfiles: IphoneProfileSetup?,
 ) : AutoCloseable {
+    fun openIphoneSetup(room: HttpUrl): String? = iphoneProfiles?.open(room)
+
+    fun revokeIphoneSetup() { iphoneProfiles?.revoke() }
+
     override fun close() {
+        iphoneProfiles?.close()
         listener.close()
         clients.close()
         client.dispatcher.cancelAll()
@@ -118,9 +124,10 @@ internal class LanRoomServer private constructor(
                         }
                     }).bind(InetSocketAddress(address, 0)).syncUninterruptibly().channel()
                 val port = (listener.localAddress() as InetSocketAddress).port
+                val iphoneProfiles = runCatching { IphoneProfileSetup(address, group, certificates) }.getOrNull()
                 group.next().scheduleAtFixedRate(signaling::expire, 1, 1, TimeUnit.SECONDS)
                 return LanRoomServer("https://${address.hostAddress}:$port/".toHttpUrl(),
-                    certificates, hostToken, client, listener, clients, group)
+                    certificates, hostToken, client, listener, clients, group, iphoneProfiles)
             } catch (failure: Exception) {
                 clients.close()
                 group.shutdownGracefully(0, 2, TimeUnit.SECONDS)

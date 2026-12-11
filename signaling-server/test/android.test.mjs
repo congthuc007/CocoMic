@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request as forwardHttp } from 'node:http';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -110,13 +110,15 @@ test('Chromium joins the HTTPS room served by the Android app and sends live aud
   instrument.stderr.on('data', (chunk) => output.push(chunk.toString()));
   let link;
   let spki;
+  let setup;
   let browserFlow;
   for await (const line of lines) {
     output.push(line);
     link ||= line.match(/^INSTRUMENTATION_STATUS: cocomicLanLink=(https:\/\/.+)$/)?.[1];
     spki ||= line.match(/^INSTRUMENTATION_STATUS: cocomicLanSpki=([A-Za-z0-9+/=]+)$/)?.[1];
-    if (!link || !spki || browserFlow) continue;
-    browserFlow = joinLanMic(t, new URL(link), spki).then(() => null, (error) => error);
+    setup ||= line.match(/^INSTRUMENTATION_STATUS: cocomicIphoneSetup=(http:\/\/.+)$/)?.[1];
+    if (!link || !spki || !setup || browserFlow) continue;
+    browserFlow = joinLanMic(t, new URL(link), new URL(setup), spki).then(() => null, (error) => error);
   }
   const result = output.join('\n');
   assert.ok(browserFlow, result);
@@ -125,10 +127,10 @@ test('Chromium joins the HTTPS room served by the Android app and sends live aud
   assert.match(result, /OK \(1 test\)/, result);
 });
 
-async function joinLanMic(t, url, spki) {
+async function relayLanPort(t, url) {
   assert.match(url.hostname, /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/);
   // The emulator's LAN address is private to its virtual network. Tunnel only the test
-  // HTTPS/WSS socket through ADB. DTLS/SRTP audio still goes directly between WebRTC peers.
+  // signaling and setup sockets through ADB. DTLS/SRTP audio still goes directly between peers.
   const relay = spawn('adb', ['-s', serial, 'shell', '-T', 'toybox', 'nc', '-s', '127.0.0.1',
     '-p', url.port, '-L', 'toybox', 'nc', '-w', '5', url.hostname, url.port],
   { stdio: ['ignore', 'ignore', 'inherit'] });
@@ -141,11 +143,29 @@ async function joinLanMic(t, url, spki) {
   assert.match(forward, /^\d+$/);
   await delay(250);
   assert.equal(relay.exitCode, null, 'Emulator TCP relay exited');
-  const proxy = createServer((_, response) => response.writeHead(502).end());
+  return Number(forward);
+}
+
+async function joinLanMic(t, url, setup, spki) {
+  assert.equal(setup.hostname, url.hostname);
+  const [securePort, setupPort] = await Promise.all([relayLanPort(t, url), relayLanPort(t, setup)]);
+  const proxy = createServer((incoming, response) => {
+    const target = new URL(incoming.url, setup);
+    if (incoming.method !== 'GET' || target.origin !== setup.origin) return response.writeHead(502).end();
+    const bridge = forwardHttp({
+      host: '127.0.0.1', port: setupPort, path: target.pathname,
+      headers: { host: setup.host, connection: 'close' },
+    }, (upstream) => {
+      response.writeHead(upstream.statusCode, upstream.headers);
+      upstream.pipe(response);
+    });
+    bridge.on('error', () => response.destroy());
+    bridge.end();
+  });
   const tunnels = new Set();
   proxy.on('connect', (request, socket, head) => {
     if (request.url !== url.host) return socket.destroy();
-    const bridge = connect(Number(forward), '127.0.0.1');
+    const bridge = connect(securePort, '127.0.0.1');
     tunnels.add(bridge);
     bridge.on('error', () => socket.destroy());
     bridge.on('close', () => { tunnels.delete(bridge); socket.destroy(); });
@@ -169,7 +189,12 @@ async function joinLanMic(t, url, spki) {
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(15_000);
-  await page.goto(url.href);
+  await page.goto(setup.href);
+  const profile = page.getByRole('link', { name: 'Tải hồ sơ HTTPS' });
+  assert.match(await profile.getAttribute('href'), /\/CocoMic-LAN\.mobileconfig$/);
+  const openRoom = page.getByRole('link', { name: 'Mở phòng mic' });
+  assert.equal(await openRoom.getAttribute('href'), url.href);
+  await openRoom.click();
   assert.equal(await page.evaluate(() => isSecureContext && !!navigator.mediaDevices), true);
   await page.getByRole('textbox', { name: 'Tên mic' }).fill('Mic Wi-Fi');
   await page.getByRole('button', { name: 'Tham gia phòng' }).click();

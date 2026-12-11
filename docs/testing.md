@@ -1,4 +1,4 @@
-# Kiểm thử CocoMic 0.3.0
+# Kiểm thử CocoMic 0.3.1
 
 GitHub Actions chạy build Android, lint, unit test và bộ test trình duyệt trên `main` và pull request. Kiểm thử có máy ảo dùng các lệnh ADB bên dưới. [Cấu hình kiểm thử tự động](../.github/workflows/verify.yml)
 
@@ -39,6 +39,8 @@ Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật l�
 
 Với chế độ **Cùng Wi-Fi**, bài test mở phòng từ giao diện Android, xác nhận mã QR và kiểm tra chứng chỉ. Kết nối HTTPS phải thất bại khi thiếu CA và thành công với CA đúng. Chromium mở trang do app Android phục vụ, tham gia phòng, bật mic giả lập và Android phải nhận được PCM. Máy chủ Node dùng cho bài test máy chủ riêng không tham gia vào phòng này.
 
+Bài test kiểm tra QR cài iPhone, MIME và nội dung hồ sơ, link mở phòng HTTPS, mã tải không hợp lệ và việc thu hồi link khi đóng QR. Chromium mở trang hướng dẫn và theo link vào phòng. Hộp thoại cài hồ sơ và thao tác tin cậy trong iOS cần thử trên iPhone thật.
+
 Máy ảo chạy qua mạng NAT. Bài test Chromium dùng ICE theo địa chỉ IP trực tiếp để hoạt động trong môi trường này. Cần thử mDNS, Safari và kết nối lại khi đổi Wi‑Fi trên điện thoại thật.
 
 Để lặp lại bài test với mic tích hợp và bốn mic web cùng hoạt động trong 60 giây, dùng các biến sau rồi chạy lại `test:android`. Mặc định bài test dùng hai mic web.
@@ -60,7 +62,7 @@ adb -s emulator-5568 reverse --remove tcp:18443
 
 ## Kiểm tra trên điện thoại thật
 
-1. Cài APK `0.3.0` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Xác nhận YouTube thực sự phát nhạc cùng giọng hát trong lúc CocoMic chạy nền.
+1. Cài APK `0.3.1` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Xác nhận YouTube thực sự phát nhạc cùng giọng hát trong lúc CocoMic chạy nền.
 2. Với từng đầu ra, ghi model điện thoại, phiên bản Android, model loa, ước tính trong app, trung vị đo âm học và hiện tượng hú hoặc đứt tiếng. Làm theo [cách đo độ trễ](../README.md#đo-độ-trễ).
 3. Tạo phòng **Cùng Wi-Fi**. Thử cài chứng chỉ trên một iPhone dùng Safari và một Android dùng Chrome. Quét QR, nhận từng mic, chỉnh mức giọng, ngắt riêng một mic, thử khóa màn hình rồi mở lại. Lặp lại với hotspot. [Hướng dẫn mic không dây](wireless-mic.md)
 4. Kiểm tra nút nổi trên YouTube, thoát app, xoay màn hình và kết nối lại loa. Thử các preset ở âm lượng thấp để đánh giá độ rõ, echo và khả năng giảm hú.

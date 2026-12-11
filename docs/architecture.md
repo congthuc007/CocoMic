@@ -33,6 +33,8 @@ flowchart LR
 3. QR mang link HTTPS và mã phòng ngẫu nhiên. Mỗi mic nhận thông tin khôi phục riêng. Một phòng có tối đa bốn mic và giữ phiên báo hiệu trong khoảng 25 giây khi một đầu mất kết nối. Phòng hết hạn sau bốn giờ.
 4. `MicService` chạy tiền cảnh để giữ phiên khi Android mở YouTube. Đóng phòng sẽ dừng bộ trộn và đóng máy chủ nội bộ. Mẫu âm thanh chỉ nằm trong bộ nhớ phục vụ phát trực tiếp.
 
+Từ v0.3.1, **QR cài iPhone** cấp URL tạm trên một cổng HTTP nội bộ riêng. `IphoneProfileSetup` phục vụ trang hướng dẫn và tệp `.mobileconfig` theo mã ngẫu nhiên, trong tối đa 10 phút. Đóng QR hoặc đóng phòng thu hồi link. Trang hướng dẫn liên kết đến phòng HTTPS hiện tại và người dùng tự cài, bật tin cậy trong iOS. Trang tải chỉ phục vụ bước cài chứng chỉ trên Wi-Fi tin cậy. Mic, phiên phòng và báo hiệu giữ đường truyền HTTPS, WSS và WebRTC như sơ đồ.
+
 ## Thành phần mã nguồn
 
 | Thành phần | Trách nhiệm |

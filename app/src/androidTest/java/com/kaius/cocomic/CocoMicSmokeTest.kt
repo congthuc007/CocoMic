@@ -29,6 +29,9 @@ import okhttp3.Request
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.CertificateFactory
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
 import java.util.Base64
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
@@ -120,7 +123,21 @@ class CocoMicSmokeTest {
             firstCertificate = trust.certificate
             firstLink = link
             ui.onNodeWithContentDescription("Mã QR vào phòng CocoMic").performScrollTo().assertIsDisplayed()
-            ui.onNodeWithText("Gửi hồ sơ iPhone").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("QR cài iPhone").performScrollTo().performClick()
+            ui.onNodeWithContentDescription("Mã QR tải hồ sơ HTTPS trên iPhone").assertIsDisplayed()
+            val setup = requireNotNull(MicService.current.value.iphoneSetupUrl)
+            val page = fetchLanHttp(setup)
+            assertTrue(page.startsWith("HTTP/1.1 200"))
+            assertTrue(page.contains("Tải hồ sơ HTTPS") && page.contains("href=\"$link\""))
+            assertTrue(page.contains("Cache-Control: no-store", ignoreCase = true))
+            val profileUrl = "$setup/CocoMic-LAN.mobileconfig"
+            val profile = fetchLanHttp(profileUrl)
+            assertTrue(profile.startsWith("HTTP/1.1 200"))
+            assertTrue(profile.contains("Content-Type: application/x-apple-aspen-config", ignoreCase = true))
+            assertTrue(profile.endsWith(trust.appleProfile.toString(Charsets.UTF_8)))
+            assertTrue(profile.contains(Base64.getEncoder().encodeToString(trust.certificate)))
+            assertTrue(fetchLanHttp(setup.substringBeforeLast('/') + "/unknown/CocoMic-LAN.mobileconfig")
+                .startsWith("HTTP/1.1 404"))
             val ca = CertificateFactory.getInstance("X.509").generateCertificate(trust.certificate.inputStream())
             val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
                 load(null)
@@ -142,8 +159,12 @@ class CocoMicSmokeTest {
             InstrumentationRegistry.getInstrumentation().sendStatus(21, Bundle().apply {
                 putString("cocomicLanLink", link)
                 putString("cocomicLanSpki", spki)
+                putString("cocomicIphoneSetup", setup)
             })
             ui.waitUntil(25_000) { MicService.current.value.room?.mics?.any { it.connection == MicConnection.PENDING } == true }
+            ui.onNodeWithText("Đóng QR").performClick()
+            ui.waitUntil(5_000) { MicService.current.value.iphoneSetupUrl == null }
+            assertTrue(fetchLanHttp(profileUrl).startsWith("HTTP/1.1 404"))
             ui.onNodeWithText("Chấp nhận").performScrollTo().performClick()
             ui.waitUntil(25_000) { wirelessAudioReady(1) && MicService.current.value.diagnostics.inputPeak > 0.003f }
             ui.activityRule.scenario.recreate()
@@ -159,6 +180,18 @@ class CocoMicSmokeTest {
             assertArrayEquals(firstCertificate, requireNotNull(state.lanTrust).certificate)
         } finally {
             stop("Đóng phòng")
+        }
+    }
+
+    private fun fetchLanHttp(url: String): String {
+        val endpoint = URI(url)
+        assertEquals("http", endpoint.scheme)
+        return Socket().use { socket ->
+            socket.connect(InetSocketAddress(endpoint.host, endpoint.port), 3_000)
+            socket.soTimeout = 3_000
+            val request = "GET ${endpoint.rawPath} HTTP/1.1\r\nHost: ${endpoint.rawAuthority}\r\nConnection: close\r\n\r\n"
+            socket.getOutputStream().write(request.toByteArray(Charsets.US_ASCII))
+            socket.getInputStream().bufferedReader(Charsets.UTF_8).readText()
         }
     }
 

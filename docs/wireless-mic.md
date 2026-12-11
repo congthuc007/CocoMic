@@ -6,12 +6,20 @@ Máy Android chạy CocoMic và phát YouTube. Điện thoại thứ hai mở li
 
 Từ CocoMic v0.3.0, nối hai máy vào cùng Wi-Fi hoặc kết nối máy phụ vào hotspot của máy chính. Trong CocoMic, chọn **Mic không dây → Cùng Wi-Fi → Tạo phòng**. Khi phòng mở, điện thoại chính phục vụ trang mic qua HTTPS trong mạng chung. Chức năng này chạy được khi Wi-Fi nội bộ không có Internet.
 
-Trước lần kết nối đầu tiên, gửi tệp chứng chỉ từ app qua một kênh tin cậy. Tên chứng chỉ hiển thị trong phòng, dạng `CocoMic LAN …`.
+### Cài trên iPhone bằng QR
 
-- **Máy phụ Android.** Nhấn **Gửi chứng chỉ Android** trên máy chính. Lưu tệp `CocoMic-LAN.cer` lên máy phụ rồi tìm **Cài đặt chứng chỉ CA** trong Cài đặt Android để cài. Tên mục có thể khác tùy máy.
-- **Máy phụ iPhone.** Nhấn **Gửi hồ sơ iPhone** trên máy chính. Mở và cài hồ sơ `CocoMic-LAN.mobileconfig` trên iPhone, rồi vào **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận** để bật tin cậy cho đúng chứng chỉ CocoMic. [Cách bật tin cậy chứng chỉ trên iPhone](https://support.apple.com/en-us/102390).
+1. Trong phòng CocoMic trên Android, nhấn **QR cài iPhone**. Dùng Camera của iPhone quét mã này, mở bằng Safari rồi nhấn **Tải hồ sơ HTTPS**.
+2. Trên iPhone, vào **Cài đặt → Đã tải về hồ sơ → Cài đặt**. Kiểm tra tên hồ sơ trùng với tên `CocoMic LAN …` trên máy Android. [Hướng dẫn cài hồ sơ của Apple](https://support.apple.com/en-gb/102400)
+3. Vào **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận** và bật tin cậy cho đúng chứng chỉ. [Hướng dẫn bật tin cậy của Apple](https://support.apple.com/en-ie/102390)
+4. Quay lại tab Safari và nhấn **Mở phòng mic → Tham gia phòng**. Trên Android, nhấn **Chấp nhận**. Trở lại iPhone, nhấn **Bật mic**, cấp quyền và giữ trang mở.
 
-Quét QR, nhấn **Tham gia phòng**, rồi nhấn **Chấp nhận** trên máy chính. Trở lại điện thoại phụ, nhấn **Bật mic**, cấp quyền và giữ trang mở. Những lần sau máy phụ có thể quét QR phòng mới với cùng chứng chỉ. Nếu đổi Wi-Fi trong lúc hát, tạo lại phòng để lấy địa chỉ mới. Nếu cài lại hoặc xóa dữ liệu CocoMic trên máy chính, gửi lại chứng chỉ mới. Có thể gỡ chứng chỉ trên máy phụ khi không còn dùng.
+QR tải hồ sơ chỉ hoạt động trong 10 phút hoặc đến khi máy chính nhấn **Đóng QR** hay đóng phòng. Dùng QR này trên Wi-Fi tin cậy hoặc hotspot của máy chính. Trang tải hồ sơ chạy qua HTTP nội bộ để iPhone lấy chứng chỉ trước khi vào HTTPS. Android hiển thị tên và vân tay SHA‑256 để đối chiếu với chứng chỉ của máy chính. Nút **Chia sẻ tệp hồ sơ iPhone** vẫn có thể gửi tệp qua một kênh tin cậy khi cần. Những lần tiếp theo, quét **QR vào phòng** như bình thường.
+
+### Cài trên máy phụ Android
+
+Nhấn **Gửi chứng chỉ Android** trên máy chính. Lưu `CocoMic-LAN.cer` lên máy phụ rồi tìm **Cài đặt chứng chỉ CA** trong Cài đặt Android để cài. Sau đó quét QR vào phòng, nhấn **Tham gia phòng** và chờ máy chính chấp nhận để bật mic.
+
+Nếu đổi Wi-Fi trong lúc hát, tạo lại phòng để lấy địa chỉ mới. Nếu cài lại hoặc xóa dữ liệu CocoMic trên máy chính, cài chứng chỉ mới trên máy phụ. Có thể gỡ chứng chỉ khi không còn dùng.
 
 Để đo độ trễ khi phòng đang mở, dùng **Chia sẻ trang đo âm học** rồi mở link trên điện thoại đã tin cậy chứng chỉ.
 

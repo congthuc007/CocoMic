@@ -179,7 +179,8 @@ class MainActivity : ComponentActivity() {
                             })
                         Text("Để âm lượng media thấp khi thử, rồi tăng dần nếu không hú.")
                         state.room?.let { room ->
-                            RoomPanel(room, state.lanTrust, ::shareCertificate, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
+                            RoomPanel(room, state.lanTrust, state.iphoneSetupUrl, ::toggleIphoneSetup,
+                                ::shareCertificate, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
                                 { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset)
                         }
                         if (running) EffectsPanel(state.effects) { startService(MicService.effects(this@MainActivity, it)) }
@@ -327,6 +328,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shareRoom(link: String) = shareLink(link, "Chia sẻ phòng CocoMic")
+
+    private fun toggleIphoneSetup(open: Boolean) {
+        notice = null
+        val action = if (open) MicService.OPEN_IPHONE_SETUP else MicService.CLOSE_IPHONE_SETUP
+        startService(MicService.command(this, action))
+    }
 
     private fun shareLink(link: String, title: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)

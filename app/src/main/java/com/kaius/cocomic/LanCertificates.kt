@@ -18,6 +18,7 @@ import java.math.BigInteger
 import java.net.Inet4Address
 import java.security.KeyPairGenerator
 import java.security.KeyStore
+import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.SecureRandom
 import java.security.cert.CertificateFactory
@@ -37,6 +38,8 @@ internal class LanCertificates private constructor(
     val serverKey: PrivateKey,
 ) {
     val caName: String get() = ca.subjectX500Principal.name.removePrefix("CN=")
+    val caFingerprint: String get() = MessageDigest.getInstance("SHA-256").digest(ca.encoded)
+        .joinToString("") { "%02X".format(it) }.chunked(4).joinToString(" ")
 
     // The Android client trusts only its own LAN CA for this room, with normal IP verification.
     fun clientTrust(): Pair<SSLContext, X509TrustManager> {
