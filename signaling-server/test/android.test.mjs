@@ -2,9 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFile, execFileSync } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { fixture } from './helpers.mjs';
@@ -95,3 +98,80 @@ test(`${MIC_COUNT} Chromium mics reach Android ${INCLUDE_HOST ? 'with' : 'withou
   if (error) throw error;
   assert.ok(interrupted && handshakes.host >= 2 && handshakes.mic >= MIC_COUNT + 1, 'Host and browser reopened signaling');
 });
+
+test('Chromium joins the HTTPS room served by the Android app and sends live audio',
+  { timeout: 105_000 }, async (t) => {
+  const instrument = spawn('adb', ['-s', serial, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class',
+    `${BUILD}.CocoMicSmokeTest#lanFromBrowser`, '-e', 'cocomicTestLan', 'true', RUNNER],
+  { stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => { if (instrument.exitCode == null) instrument.kill(); });
+  const lines = createInterface({ input: instrument.stdout });
+  const output = [];
+  instrument.stderr.on('data', (chunk) => output.push(chunk.toString()));
+  let link;
+  let spki;
+  let browserFlow;
+  for await (const line of lines) {
+    output.push(line);
+    link ||= line.match(/^INSTRUMENTATION_STATUS: cocomicLanLink=(https:\/\/.+)$/)?.[1];
+    spki ||= line.match(/^INSTRUMENTATION_STATUS: cocomicLanSpki=([A-Za-z0-9+/=]+)$/)?.[1];
+    if (!link || !spki || browserFlow) continue;
+    browserFlow = joinLanMic(t, new URL(link), spki).then(() => null, (error) => error);
+  }
+  const result = output.join('\n');
+  assert.ok(browserFlow, result);
+  const error = await browserFlow;
+  if (error) throw new Error(result, { cause: error });
+  assert.match(result, /OK \(1 test\)/, result);
+});
+
+async function joinLanMic(t, url, spki) {
+  assert.match(url.hostname, /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/);
+  // The emulator's LAN address is private to its virtual network. Tunnel only the test
+  // HTTPS/WSS socket through ADB. DTLS/SRTP audio still goes directly between WebRTC peers.
+  const relay = spawn('adb', ['-s', serial, 'shell', '-T', 'toybox', 'nc', '-s', '127.0.0.1',
+    '-p', url.port, '-L', 'toybox', 'nc', '-w', '5', url.hostname, url.port],
+  { stdio: ['ignore', 'ignore', 'inherit'] });
+  const target = `tcp:${url.port}`;
+  const forward = adb('forward', 'tcp:0', target).trim();
+  t.after(() => {
+    relay.kill();
+    adb('forward', '--remove', `tcp:${forward}`);
+  });
+  assert.match(forward, /^\d+$/);
+  await delay(250);
+  assert.equal(relay.exitCode, null, 'Emulator TCP relay exited');
+  const proxy = createServer((_, response) => response.writeHead(502).end());
+  const tunnels = new Set();
+  proxy.on('connect', (request, socket, head) => {
+    if (request.url !== url.host) return socket.destroy();
+    const bridge = connect(Number(forward), '127.0.0.1');
+    tunnels.add(bridge);
+    bridge.on('error', () => socket.destroy());
+    bridge.on('close', () => { tunnels.delete(bridge); socket.destroy(); });
+    socket.on('error', () => bridge.destroy());
+    socket.on('close', () => bridge.destroy());
+    bridge.on('connect', () => {
+      socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length) bridge.write(head);
+      socket.pipe(bridge).pipe(socket);
+    });
+  });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => { for (const bridge of tunnels) bridge.destroy(); proxy.close(); });
+  // The test already validates the normal certificate chain and IP SAN in Android.
+  // Let desktop Chromium trust only the verified leaf key for this run.
+  const browser = await chromium.launch({
+    proxy: { server: `http://127.0.0.1:${proxy.address().port}` },
+    args: [`--ignore-certificate-errors-spki-list=${spki}`, '--use-fake-ui-for-media-stream',
+      '--use-fake-device-for-media-stream', '--disable-features=WebRtcHideLocalIpsWithMdns'],
+  });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(15_000);
+  await page.goto(url.href);
+  assert.equal(await page.evaluate(() => isSecureContext && !!navigator.mediaDevices), true);
+  await page.getByRole('textbox', { name: 'Tên mic' }).fill('Mic Wi-Fi');
+  await page.getByRole('button', { name: 'Tham gia phòng' }).click();
+  await page.getByRole('button', { name: 'Bật mic' }).click();
+}

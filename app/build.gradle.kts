@@ -16,8 +16,8 @@ android {
         applicationId = "com.kaius.cocomic"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "0.2.1"
+        versionCode = 4
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (cocomicAbi != null) ndk.abiFilters.add(cocomicAbi)
     }
@@ -25,7 +25,12 @@ android {
     packaging {
         // Let Android extract the JNI libraries when users install the standalone APK.
         jniLibs.useLegacyPackaging = true
+        resources.excludes.add("META-INF/INDEX.LIST")
+        resources.excludes.add("META-INF/versions/**/OSGI-INF/MANIFEST.MF")
+        resources.merges.add("META-INF/io.netty.versions.properties")
+        resources.merges.add("META-INF/LICENSE.md")
     }
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("web-mic"))
 
     signingConfigs.getByName("debug") {
         enableV1Signing = true
@@ -53,6 +58,8 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("io.netty:netty-codec-http:4.1.141.Final")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.04.00"))

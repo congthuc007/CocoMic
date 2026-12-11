@@ -11,6 +11,7 @@ import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -20,8 +21,18 @@ import androidx.test.rule.GrantPermissionRule
 import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Rule
 import org.junit.Test
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.util.Base64
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 class CocoMicSmokeTest {
     @get:Rule(order = 0)
@@ -54,6 +65,7 @@ class CocoMicSmokeTest {
         val includeHost = InstrumentationRegistry.getArguments().getString("cocomicIncludeHost") == "true"
         val hold = InstrumentationRegistry.getArguments().getString("cocomicHoldSeconds")?.toIntOrNull()?.coerceIn(0, 300) ?: 0
         val micCount = InstrumentationRegistry.getArguments().getString("cocomicMicCount")?.toIntOrNull()?.coerceIn(1, 4) ?: 2
+        ui.onNodeWithText("Máy chủ riêng").performScrollTo().performClick()
         ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(requireNotNull(endpoint))
         ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
         ui.waitUntil(10_000) {
@@ -92,9 +104,68 @@ class CocoMicSmokeTest {
         stop("Đóng phòng")
     }
 
+    @Test fun lanFromBrowser() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cocomicTestLan") == "true")
+        ui.onNodeWithText("Tạo phòng").performScrollTo().performClick()
+        val firstCertificate: ByteArray
+        val firstLink: String
+        try {
+            ui.waitUntil(25_000) {
+                val room = MicService.current.value.room
+                room?.joinUrl != null || room?.message != null
+            }
+            val state = MicService.current.value
+            val link = requireNotNull(state.room?.joinUrl) { state.room?.message ?: "LAN room missing" }
+            val trust = requireNotNull(state.lanTrust)
+            firstCertificate = trust.certificate
+            firstLink = link
+            ui.onNodeWithContentDescription("Mã QR vào phòng CocoMic").performScrollTo().assertIsDisplayed()
+            ui.onNodeWithText("Gửi hồ sơ iPhone").performScrollTo().assertIsDisplayed()
+            val ca = CertificateFactory.getInstance("X.509").generateCertificate(trust.certificate.inputStream())
+            val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+                load(null)
+                setCertificateEntry("test-room", ca)
+            }
+            val manager = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                init(store)
+            }.trustManagers.filterIsInstance<X509TrustManager>().single()
+            val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
+            val health = Request.Builder().url(link.substringBefore('#') + "health").build()
+            val withoutCa = runCatching { OkHttpClient().newCall(health).execute().close() }.exceptionOrNull()
+            assertTrue("A fresh client must reject the room CA", withoutCa is javax.net.ssl.SSLHandshakeException)
+            val client = OkHttpClient.Builder().sslSocketFactory(tls.socketFactory, manager).build()
+            val spki = client.newCall(health).execute().use { response ->
+                assertEquals("ok", response.body?.string())
+                val key = requireNotNull(response.handshake).peerCertificates.first().publicKey.encoded
+                Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(key))
+            }
+            InstrumentationRegistry.getInstrumentation().sendStatus(21, Bundle().apply {
+                putString("cocomicLanLink", link)
+                putString("cocomicLanSpki", spki)
+            })
+            ui.waitUntil(25_000) { MicService.current.value.room?.mics?.any { it.connection == MicConnection.PENDING } == true }
+            ui.onNodeWithText("Chấp nhận").performScrollTo().performClick()
+            ui.waitUntil(25_000) { wirelessAudioReady(1) && MicService.current.value.diagnostics.inputPeak > 0.003f }
+            ui.activityRule.scenario.recreate()
+            ui.waitUntil(6_000) { wirelessAudioReady(1) && MicService.current.value.room?.joinUrl == link }
+        } finally {
+            stop("Đóng phòng")
+        }
+        ui.onNodeWithText("Tạo phòng").performScrollTo().performClick()
+        try {
+            ui.waitUntil(15_000) { MicService.current.value.room?.joinUrl != null }
+            val state = MicService.current.value
+            assertTrue("A new room must use a fresh link", state.room?.joinUrl != firstLink)
+            assertArrayEquals(firstCertificate, requireNotNull(state.lanTrust).certificate)
+        } finally {
+            stop("Đóng phòng")
+        }
+    }
+
     @Test fun rejectsUntrustedServer() {
         val endpoint = InstrumentationRegistry.getArguments().getString("cocomicUntrusted")
         assumeTrue("Use the Node harness for the certificate test", !endpoint.isNullOrBlank())
+        ui.onNodeWithText("Máy chủ riêng").performScrollTo().performClick()
         ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(requireNotNull(endpoint))
         ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText(RoomServerCheck.TLS.message).fetchSemanticsNodes().isNotEmpty() }
@@ -106,6 +177,7 @@ class CocoMicSmokeTest {
         assumeTrue("Set a trusted HTTPS origin on the test emulator", !endpoint.isNullOrBlank())
         val address = requireNotNull(endpoint)
         assertEquals("https", Uri.parse(address).scheme)
+        ui.onNodeWithText("Máy chủ riêng").performScrollTo().performClick()
         ui.onNodeWithText("Máy chủ HTTPS").performScrollTo().performTextReplacement(address)
         ui.onNodeWithText("Kiểm tra máy chủ").performScrollTo().performClick()
         ui.waitUntil(10_000) { ui.onAllNodesWithText(RoomServerCheck.READY.message).fetchSemanticsNodes().isNotEmpty() }

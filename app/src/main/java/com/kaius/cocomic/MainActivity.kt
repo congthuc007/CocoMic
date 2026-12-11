@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -53,12 +56,15 @@ class MainActivity : ComponentActivity() {
     private var serverCheckTarget by mutableStateOf<HttpUrl?>(null)
     private var serverCheckResult by mutableStateOf<RoomServerCheck?>(null)
     private var includeHostMic by mutableStateOf(false)
+    private var localMode by mutableStateOf(true)
     private var pendingRoomOrigin: HttpUrl? = null
+    private var pendingLanRoom = false
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startPendingMic() else {
             pendingStart = false
             pendingRoomOrigin = null
+            pendingLanRoom = false
             notice = "Cần cấp quyền mic cho CocoMic trong Cài đặt Android."
         }
     }
@@ -77,6 +83,8 @@ class MainActivity : ComponentActivity() {
         serverAddress = savedInstanceState?.getString(MicService.ORIGIN)
             ?: getPreferences(MODE_PRIVATE).getString(MicService.ORIGIN, "").orEmpty()
         includeHostMic = savedInstanceState?.getBoolean("include_host_mic") ?: false
+        localMode = savedInstanceState?.getBoolean("local_room_mode", true) ?: true
+        pendingLanRoom = savedInstanceState?.getBoolean("pending_lan_room") ?: false
         pendingRoomOrigin = savedInstanceState?.getString("pending_room")?.let(::appSignalingOrigin)
         val session = MicService.current.value
         selected = session.output ?: savedInstanceState?.getString(MicService.ROUTE)?.let(Output::valueOf) ?: Output.SPEAKER
@@ -152,7 +160,11 @@ class MainActivity : ComponentActivity() {
                         if (running) OutlinedButton(onClick = ::toggleOverlay) {
                             Text(if (state.overlay) "Ẩn nút nổi" else "Hiện nút nổi khi hát")
                         }
-                        if (idle) RoomSetup(serverAddress, !pendingStart, includeHostMic, ::editServer,
+                        if (idle) RoomSetup(serverAddress, localMode, {
+                            localMode = it
+                            serverCheckTarget = null
+                            serverCheckResult = null
+                        }, !pendingStart, includeHostMic, ::editServer,
                             { includeHostMic = it }, ::startRoom, serverCheckTarget != null, serverCheckResult, ::checkServer)
                         Text("Mức giọng hát $micGain%", style = MaterialTheme.typography.titleMedium)
                         Slider(value = micGain.toFloat(), valueRange = 0f..100f,
@@ -167,7 +179,7 @@ class MainActivity : ComponentActivity() {
                             })
                         Text("Để âm lượng media thấp khi thử, rồi tăng dần nếu không hú.")
                         state.room?.let { room ->
-                            RoomPanel(room, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
+                            RoomPanel(room, state.lanTrust, ::shareCertificate, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
                                 { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset)
                         }
                         if (running) EffectsPanel(state.effects) { startService(MicService.effects(this@MainActivity, it)) }
@@ -199,8 +211,10 @@ class MainActivity : ComponentActivity() {
                                     else -> "Độ trễ ước tính: chưa có timestamp hợp lệ"
                                 })
                                 Text("Lần thiếu mẫu ở đầu ra: ${info.underruns}")
-                                if (appSignalingOrigin(serverAddress) != null) {
-                                    OutlinedButton(onClick = ::openAcousticMeasurement) { Text("Mở trang đo âm học") }
+                                if (measurementOrigin(state) != null) {
+                                    OutlinedButton(onClick = ::openAcousticMeasurement) {
+                                        Text(if (state.lanTrust != null) "Chia sẻ trang đo âm học" else "Mở trang đo âm học")
+                                    }
                                 }
                             }
                         }
@@ -219,27 +233,36 @@ class MainActivity : ComponentActivity() {
         outState.putInt(MicService.GAIN, gain)
         outState.putString(MicService.ORIGIN, serverAddress)
         outState.putBoolean("include_host_mic", includeHostMic)
+        outState.putBoolean("local_room_mode", localMode)
+        outState.putBoolean("pending_lan_room", pendingLanRoom)
         outState.putString("pending_room", pendingRoomOrigin?.toString())
         outState.putBoolean("permission_pending", pendingStart)
         super.onSaveInstanceState(outState)
     }
 
-    private fun requestMic(origin: HttpUrl? = null) {
+    private fun requestMic(origin: HttpUrl? = null, hostLan: Boolean = false) {
         notice = null
         pendingStart = true
         pendingRoomOrigin = origin
+        pendingLanRoom = hostLan
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startPendingMic()
         else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private fun startPendingMic() {
         val origin = pendingRoomOrigin
+        val hostLan = pendingLanRoom
         pendingRoomOrigin = null
-        startMic(origin, localInRoom = origin != null)
+        pendingLanRoom = false
+        startMic(origin, localInRoom = origin != null || hostLan, hostLan = hostLan)
     }
 
     private fun startRoom() {
         notice = null
+        if (localMode) {
+            if (includeHostMic) requestMic(hostLan = true) else startMic(null, hostLan = true)
+            return
+        }
         val origin = appSignalingOrigin(serverAddress)
         if (origin == null) {
             serverCheckResult = RoomServerCheck.INVALID_ADDRESS
@@ -267,9 +290,16 @@ class MainActivity : ComponentActivity() {
         getPreferences(MODE_PRIVATE).edit().putString(MicService.ORIGIN, serverAddress).apply()
     }
 
+    private fun measurementOrigin(state: MicState): HttpUrl? =
+        state.room?.joinUrl?.toHttpUrlOrNull() ?: if (state.lanTrust == null) appSignalingOrigin(serverAddress) else null
+
     private fun openAcousticMeasurement() {
-        val origin = appSignalingOrigin(serverAddress) ?: return
-        val page = origin.newBuilder().encodedPath("/latency").build()
+        val origin = measurementOrigin(MicService.current.value) ?: return
+        val page = origin.newBuilder().encodedPath("/latency").fragment(null).build()
+        if (MicService.current.value.lanTrust != null) {
+            shareLink(page.toString(), "Chia sẻ trang đo âm học")
+            return
+        }
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page.toString())))
         } catch (_: ActivityNotFoundException) {
@@ -296,9 +326,26 @@ class MainActivity : ComponentActivity() {
             .putExtra(MicService.PEER, id).putExtra(MicService.PEER_PRESET, preset.name))
     }
 
-    private fun shareRoom(link: String) {
+    private fun shareRoom(link: String) = shareLink(link, "Chia sẻ phòng CocoMic")
+
+    private fun shareLink(link: String, title: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
-        startActivity(Intent.createChooser(send, "Chia sẻ phòng CocoMic"))
+        startActivity(Intent.createChooser(send, title))
+    }
+
+    private fun shareCertificate(trust: LanTrust, iphone: Boolean) {
+        try {
+            val folder = File(cacheDir, "lan-certificates").apply { mkdirs() }
+            val name = if (iphone) "CocoMic-LAN.mobileconfig" else "CocoMic-LAN.cer"
+            val mime = if (iphone) "application/x-apple-aspen-config" else "application/x-x509-ca-cert"
+            val file = File(folder, name).apply { writeBytes(if (iphone) trust.appleProfile else trust.certificate) }
+            val uri = FileProvider.getUriForFile(this, "$packageName.lan-certificates", file)
+            val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(Intent.createChooser(send, "Gửi chứng chỉ CocoMic"))
+        } catch (_: Exception) {
+            notice = "Không chia sẻ được chứng chỉ CocoMic trên thiết bị này."
+        }
     }
 
     private fun toggleOverlay() {
@@ -315,10 +362,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startMic(origin: HttpUrl?, localInRoom: Boolean = false) {
+    private fun startMic(origin: HttpUrl?, localInRoom: Boolean = false, hostLan: Boolean = false) {
         pendingStart = false
         try {
-            MicService.start(this, selected, gain, origin, localInRoom)
+            MicService.start(this, selected, gain, origin, localInRoom, hostLan)
         } catch (error: IllegalStateException) {
             notice = "Không khởi động được mic. Hãy mở lại CocoMic rồi thử lại."
             return

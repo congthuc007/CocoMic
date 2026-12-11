@@ -1,4 +1,4 @@
-# Kiểm thử CocoMic 0.2.1
+# Kiểm thử CocoMic 0.3.0
 
 GitHub Actions chạy build Android, lint, unit test và bộ test trình duyệt trên `main` và pull request. Kiểm thử có máy ảo dùng các lệnh ADB bên dưới. [Cấu hình kiểm thử tự động](../.github/workflows/verify.yml)
 
@@ -25,7 +25,7 @@ Unit test Android kiểm tra ước tính độ trễ, bộ trộn PCM, an toàn
 
 ### Kiểm tra đầu-cuối trên máy ảo Android
 
-Khởi động máy ảo Android 14. Thay `emulator-5568` bằng serial của máy ảo kiểm thử từ `adb devices -l`. Hai bài test sau thay đổi cài đặt và phiên đang chạy trong bản debug của máy ảo.
+Khởi động máy ảo Android 14. Thay `emulator-5568` bằng serial của máy ảo kiểm thử từ `adb devices -l`. Các bài test sau thay đổi cài đặt và phiên đang chạy trong bản debug của máy ảo.
 
 ```powershell
 adb -s emulator-5568 install -r app/build/outputs/apk/debug/app-debug.apk
@@ -35,7 +35,9 @@ $env:COCOMIC_ADB_SERIAL = 'emulator-5568'
 npm --prefix signaling-server run test:android
 ```
 
-Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật lại, khôi phục màn hình khi phiên chạy và dừng mic. Bài test mic web kiểm tra phản hồi máy chủ và nút mở trang đo, sau đó kết nối các mic giả lập Chromium với mixer Android. Máy chủ thử ngắt WebSocket của Android và một mic web. Bài test xác nhận mã phòng, danh sách mic và tín hiệu PCM sau khi kết nối lại. `test:android` còn kiểm tra Android báo lỗi với CA không tin cậy.
+Bài test mic máy kiểm tra chữ ký, route loa máy, tắt tiếng, bật lại, khôi phục màn hình khi phiên chạy và dừng mic. Với máy chủ riêng, bài test kiểm tra địa chỉ, trang đo, mixer Android và tín hiệu PCM sau khi ngắt kết nối WebSocket của Android và một mic web.
+
+Với chế độ **Cùng Wi-Fi**, bài test mở phòng từ giao diện Android, xác nhận mã QR và kiểm tra chứng chỉ. Kết nối HTTPS phải thất bại khi thiếu CA và thành công với CA đúng. Chromium mở trang do app Android phục vụ, tham gia phòng, bật mic giả lập và Android phải nhận được PCM. Máy chủ Node dùng cho bài test máy chủ riêng không tham gia vào phòng này.
 
 Máy ảo chạy qua mạng NAT. Bài test Chromium dùng ICE theo địa chỉ IP trực tiếp để hoạt động trong môi trường này. Cần thử mDNS, Safari và kết nối lại khi đổi Wi‑Fi trên điện thoại thật.
 
@@ -58,9 +60,9 @@ adb -s emulator-5568 reverse --remove tcp:18443
 
 ## Kiểm tra trên điện thoại thật
 
-1. Cài APK debug `0.2.1` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Xác nhận YouTube thực sự phát nhạc cùng giọng hát trong lúc CocoMic chạy nền.
+1. Cài APK `0.3.0` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Xác nhận YouTube thực sự phát nhạc cùng giọng hát trong lúc CocoMic chạy nền.
 2. Với từng đầu ra, ghi model điện thoại, phiên bản Android, model loa, ước tính trong app, trung vị đo âm học và hiện tượng hú hoặc đứt tiếng. Làm theo [cách đo độ trễ](../README.md#đo-độ-trễ).
-3. Thử một iPhone dùng Safari và một Android dùng Chrome trên cùng Wi-Fi, rồi thử mạng hotspot. Quét QR, nhận từng mic, chỉnh mức giọng, ngắt riêng một mic, thử khóa màn hình rồi mở lại. [Hướng dẫn máy chủ HTTPS](wireless-mic.md)
+3. Tạo phòng **Cùng Wi-Fi**. Thử cài chứng chỉ trên một iPhone dùng Safari và một Android dùng Chrome. Quét QR, nhận từng mic, chỉnh mức giọng, ngắt riêng một mic, thử khóa màn hình rồi mở lại. Lặp lại với hotspot. [Hướng dẫn mic không dây](wireless-mic.md)
 4. Kiểm tra nút nổi trên YouTube, thoát app, xoay màn hình và kết nối lại loa. Thử các preset ở âm lượng thấp để đánh giá độ rõ, echo và khả năng giảm hú.
 5. Chạy một buổi hát hai giờ để ghi nhận crash, mất tiếng, hao pin và nhiệt. Lưu số liệu theo thiết bị thay vì suy từ máy ảo.
 

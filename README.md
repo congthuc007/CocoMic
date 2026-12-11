@@ -22,7 +22,7 @@ Mục **Hiệu ứng giọng hát** áp dụng lên phần giọng do CocoMic ph
 
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
 
-Để thử điện thoại khác làm mic trên cùng Wi-Fi, xem [hướng dẫn chạy máy chủ HTTPS trên LAN hoặc dùng tên miền](docs/wireless-mic.md).
+Từ v0.3.0, chọn **Mic không dây → Cùng Wi-Fi → Tạo phòng** để máy Android tự phục vụ trang mic trong mạng chung. Máy phụ cài chứng chỉ CocoMic của máy chính một lần rồi quét QR, tham gia phòng và bật mic trong Safari hoặc Chrome. [Hướng dẫn mic không dây](docs/wireless-mic.md).
 
 ## Build và cài APK
 

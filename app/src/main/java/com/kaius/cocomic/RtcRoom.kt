@@ -60,6 +60,7 @@ internal class RtcRoom(
     private val context: Context,
     private val origin: HttpUrl,
     private val mixer: RemoteMixer,
+    private val localServer: LanRoomServer? = null,
     private val publish: (WirelessRoom) -> Unit,
 ) {
     private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "CocoMic WebRTC") }
@@ -140,8 +141,9 @@ internal class RtcRoom(
     }
 
     private fun connect() {
-        val request = Request.Builder().url(origin.newBuilder().encodedPath("/ws").build()).build()
-        socket = HTTP.newWebSocket(request, listener)
+        val request = Request.Builder().url(origin.newBuilder().encodedPath("/ws").build())
+        localServer?.let { request.header(LanRoomServer.HOST_HEADER, it.hostToken) }
+        socket = (localServer?.client ?: HTTP).newWebSocket(request.build(), listener)
     }
 
     private val listener = object : WebSocketListener() {

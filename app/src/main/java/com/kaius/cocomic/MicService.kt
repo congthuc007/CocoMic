@@ -26,6 +26,10 @@ internal enum class Session { IDLE, STARTING, RUNNING, STOPPING }
 
 internal const val DEFAULT_GAIN = 15
 
+internal data class LanTrust(val name: String, val certificate: ByteArray, val appleProfile: ByteArray)
+
+private class LanAddressUnavailable : IllegalStateException()
+
 internal data class MicState(
     val session: Session = Session.IDLE,
     val output: Output? = null,
@@ -34,6 +38,7 @@ internal data class MicState(
     val diagnostics: Diagnostics = Diagnostics(),
     val message: String? = null,
     val room: WirelessRoom? = null,
+    val lanTrust: LanTrust? = null,
     val overlay: Boolean = false,
     val effects: VoiceEffects = VoiceEffects(),
 ) {
@@ -45,6 +50,7 @@ internal data class MicState(
 class MicService : Service() {
     private var engine: MicEngine? = null
     private var room: RtcRoom? = null
+    private var lanServer: LanRoomServer? = null
     private var overlay: MixerOverlay? = null
 
     private val outputLost = object : BroadcastReceiver() {
@@ -101,7 +107,8 @@ class MicService : Service() {
         val output = Output.entries.firstOrNull { it.name == intent.getStringExtra(ROUTE) } ?: Output.SPEAKER
         val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
         val origin = intent.getStringExtra(ORIGIN)?.let(::appSignalingOrigin)
-        val remote = if (origin != null) RemoteMixer() else null
+        val hostLan = intent.getBooleanExtra(HOST_LAN, false)
+        val remote = if (origin != null || hostLan) RemoteMixer() else null
         val captureLocal = remote == null || intent.getBooleanExtra(LOCAL_IN_ROOM, false)
         val starting = MicState(session = Session.STARTING, output = output, gain = gain,
             room = if (remote != null) WirelessRoom() else null)
@@ -117,17 +124,58 @@ class MicService : Service() {
             engine = MicEngine(getSystemService(AudioManager::class.java), output, remote, captureLocal, ::onDiagnostics, ::onFinished)
                 .also { it.gainPercent = gain }
             engine?.start()
-            if (origin != null && remote != null) {
-                room = RtcRoom(applicationContext, origin, remote) { updated ->
-                    mainExecutorCompat {
-                        val current = state.value
-                        if (room != null && current.session != Session.STOPPING) updateState(current.copy(room = updated))
-                    }
-                }.also { it.start() }
+            if (remote != null) {
+                if (hostLan) startLan(remote, requireNotNull(engine))
+                else if (origin != null) connectRoom(origin, remote)
             }
         } catch (error: RuntimeException) {
             onFinished(error.message ?: "Không thể chạy mic trong nền.")
         }
+    }
+
+    private fun startLan(remote: RemoteMixer, owner: MicEngine) {
+        val context = applicationContext
+        Thread({
+            val result = runCatching {
+                val address = lanAddress(context) ?: throw LanAddressUnavailable()
+                LanRoomServer.start(context, address)
+            }
+            // This callback owns the new listener even if the service was destroyed during TLS setup.
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (engine !== owner || state.value.session == Session.STOPPING) {
+                    result.getOrNull()?.close()
+                    return@post
+                }
+                result.onSuccess { server ->
+                    lanServer = server
+                    val certificates = server.certificates
+                    updateState(state.value.copy(lanTrust =
+                        LanTrust(certificates.caName, certificates.ca.encoded, certificates.appleProfile())))
+                    connectRoom(server.origin, remote, server)
+                }.onFailure { error ->
+                    Log.w("CocoMic", "Cannot start LAN room", error)
+                    updateState(state.value.copy(room = WirelessRoom(message =
+                        if (error is LanAddressUnavailable) "Kết nối Wi-Fi hoặc bật điểm phát Wi-Fi rồi tạo lại phòng."
+                        else "Không mở được phòng HTTPS trên máy này. Đóng phòng rồi thử lại.")))
+                }
+            }
+        }, "CocoMic LAN HTTPS setup").start()
+    }
+
+    private fun connectRoom(origin: HttpUrl, remote: RemoteMixer, local: LanRoomServer? = null) {
+        room = RtcRoom(applicationContext, origin, remote, local) { updated ->
+            mainExecutorCompat {
+                val current = state.value
+                if (room != null && current.session != Session.STOPPING) updateState(current.copy(room = updated))
+            }
+        }.also { it.start() }
+    }
+
+    private fun closeRoom() {
+        room?.close()
+        room = null
+        lanServer?.close()
+        lanServer = null
     }
 
     private fun onDiagnostics(diagnostics: Diagnostics) {
@@ -240,8 +288,7 @@ class MicService : Service() {
         mainExecutorCompat {
             engine = null
             closeOverlay()
-            room?.close()
-            room = null
+            closeRoom()
             if (message != null) Log.w("CocoMic", message)
             state.value = MicState(gain = state.value.gain, message = message)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -287,8 +334,7 @@ class MicService : Service() {
         val active = engine
         engine = null
         closeOverlay()
-        room?.close()
-        room = null
+        closeRoom()
         active?.stop()
         if (active != null) state.value = MicState(gain = state.value.gain)
         mainHandler.removeCallbacksAndMessages(null)
@@ -312,6 +358,7 @@ class MicService : Service() {
         private const val EFFECTS = "com.kaius.cocomic.EFFECTS"
         const val ORIGIN = "origin"
         private const val LOCAL_IN_ROOM = "local_in_room"
+        private const val HOST_LAN = "host_lan"
         const val GAIN = "com.kaius.cocomic.GAIN"
         const val OVERLAY = "com.kaius.cocomic.OVERLAY"
         const val ROUTE = "route"
@@ -330,14 +377,14 @@ class MicService : Service() {
         private fun parsePreset(name: String?) = VoicePreset.entries.firstOrNull { it.name == name } ?: VoicePreset.DRY
 
         // Reserve the session synchronously so a second tap cannot enqueue another start.
-        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl?, localInRoom: Boolean) {
+        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl?, localInRoom: Boolean, hostLan: Boolean) {
             if (state.value.session != Session.IDLE) return
             val previous = state.value
             state.value = MicState(session = Session.STARTING, output = output, gain = gain,
-                room = if (origin != null) WirelessRoom() else null)
+                room = if (origin != null || hostLan) WirelessRoom() else null)
             try {
                 context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain)
-                    .putExtra(ORIGIN, origin?.toString()).putExtra(LOCAL_IN_ROOM, localInRoom))
+                    .putExtra(ORIGIN, origin?.toString()).putExtra(LOCAL_IN_ROOM, localInRoom).putExtra(HOST_LAN, hostLan))
             } catch (error: RuntimeException) {
                 state.value = previous
                 throw error

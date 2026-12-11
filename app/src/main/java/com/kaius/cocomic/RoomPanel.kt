@@ -13,6 +13,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,12 +40,20 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean, onAddress: (String) -> Unit,
+internal fun RoomSetup(address: String, localMode: Boolean, onMode: (Boolean) -> Unit,
+    enabled: Boolean, includeLocal: Boolean, onAddress: (String) -> Unit,
     onLocal: (Boolean) -> Unit, onCreate: () -> Unit, checking: Boolean, check: RoomServerCheck?, onCheck: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Mic không dây", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(address, onAddress, modifier = Modifier.fillMaxWidth(), singleLine = true,
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = localMode, enabled = enabled, onClick = { onMode(true) },
+                    label = { Text("Cùng Wi-Fi") })
+                FilterChip(selected = !localMode, enabled = enabled, onClick = { onMode(false) },
+                    label = { Text("Máy chủ riêng") })
+            }
+            if (localMode) Text("Kết nối máy phụ vào cùng Wi-Fi hoặc điểm phát của máy này.")
+            else OutlinedTextField(address, onAddress, modifier = Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Máy chủ HTTPS") }, enabled = enabled,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()
@@ -54,10 +63,10 @@ internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean,
                     modifier = Modifier.padding(end = 10.dp))
                 Text("Dùng thêm mic máy chính")
             }
-            OutlinedButton(onClick = onCheck, enabled = enabled && !checking && address.isNotBlank()) {
+            if (!localMode) OutlinedButton(onClick = onCheck, enabled = enabled && !checking && address.isNotBlank()) {
                 Text("Kiểm tra máy chủ")
             }
-            if (checking || check != null) {
+            if (!localMode && (checking || check != null)) {
                 Text(
                     if (checking) "Đang kiểm tra máy chủ…" else check?.message.orEmpty(),
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -65,13 +74,16 @@ internal fun RoomSetup(address: String, enabled: Boolean, includeLocal: Boolean,
                         else MaterialTheme.colorScheme.error,
                 )
             }
-            Button(onClick = onCreate, enabled = enabled && !checking && address.isNotBlank()) { Text("Tạo phòng") }
+            Button(onClick = onCreate, enabled = enabled && (localMode || (!checking && address.isNotBlank()))) {
+                Text("Tạo phòng")
+            }
         }
     }
 }
 
 @Composable
-internal fun RoomPanel(room: WirelessRoom, share: (String) -> Unit, admit: (String) -> Unit, kick: (String) -> Unit,
+internal fun RoomPanel(room: WirelessRoom, trust: LanTrust?, shareCertificate: (LanTrust, Boolean) -> Unit,
+    share: (String) -> Unit, admit: (String) -> Unit, kick: (String) -> Unit,
     mute: (String, Boolean) -> Unit, gain: (String, Int) -> Unit, preset: (String, VoicePreset) -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -82,6 +94,12 @@ internal fun RoomPanel(room: WirelessRoom, share: (String) -> Unit, admit: (Stri
                 val qr = remember(link) { runCatching { createRoomQr(link) }.getOrNull() }
                 if (qr != null) Image(qr, contentDescription = "Mã QR vào phòng CocoMic", Modifier.size(184.dp))
                 OutlinedButton(onClick = { share(link) }) { Text("Chia sẻ liên kết") }
+                trust?.let {
+                    Text("Lần đầu, gửi chứng chỉ qua kênh tin cậy cho máy phụ rồi quét QR.")
+                    Text("Tên chứng chỉ: ${it.name}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { shareCertificate(it, false) }) { Text("Gửi chứng chỉ Android") }
+                    OutlinedButton(onClick = { shareCertificate(it, true) }) { Text("Gửi hồ sơ iPhone") }
+                }
                 if (room.mics.isEmpty()) Text("Đang chờ điện thoại khác vào phòng.")
             } else if (room.message == null) Text("Đang kết nối máy chủ…")
             for (mic in room.mics) key(mic.id) { MicControls(mic, admit, kick, mute, gain, preset) }
