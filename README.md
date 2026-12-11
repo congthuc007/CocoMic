@@ -4,7 +4,7 @@
 
 CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mic tích hợp hoặc nhận mic từ tối đa bốn điện thoại mở Safari hoặc Chrome. Người hát vào phòng bằng QR, còn máy chính chỉnh từng mic và phát giọng qua cùng đầu ra media với YouTube. Có thể thử bằng loa điện thoại hoặc loa Bluetooth.
 
-**Bản thử hiện tại `0.3.1`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest). Xem [hướng dẫn mic không dây](docs/wireless-mic.md), [kiến trúc](docs/architecture.md) và [kịch bản kiểm thử](docs/testing.md).
+**Bản thử hiện tại `0.4.0`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest). Xem [trang mic GitHub Pages](https://congthuc007.github.io/CocoMic/), [kiến trúc](docs/architecture.md) và [kịch bản kiểm thử](docs/testing.md).
 
 ## Giao diện
 
@@ -33,7 +33,7 @@ Mục **Hiệu ứng giọng hát** áp dụng lên phần giọng do CocoMic ph
 
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
 
-Chọn **Mic không dây → Cùng Wi-Fi → Tạo phòng** để máy Android tự phục vụ trang mic trong mạng chung. Từ v0.3.1, iPhone có thể quét **QR cài iPhone** để tải hồ sơ ngay trong Safari. Sau khi cài và bật tin cậy một lần, các máy phụ dùng QR vào phòng để hát. [Hướng dẫn mic không dây](docs/wireless-mic.md).
+Chọn **Mic không dây → QR hai chiều → Tạo phòng** để iPhone dùng Safari làm mic mà không cần cài hồ sơ. iPhone quét QR của Android, bật mic rồi hiện QR trả lời để Android quét lại. Trang tĩnh cần Internet lúc mở, còn giọng truyền trực tiếp qua Wi-Fi. Chế độ **Cùng Wi-Fi** vẫn phục vụ trang HTTPS trên chính Android. [Hướng dẫn mic không dây](docs/wireless-mic.md).
 
 ## Build và cài APK
 

@@ -200,3 +200,60 @@ async function joinLanMic(t, url, setup, spki) {
   await page.getByRole('button', { name: 'Tham gia phòng' }).click();
   await page.getByRole('button', { name: 'Bật mic' }).click();
 }
+
+test('two-way QR pairs the static Pages mic with Android without a signaling server',
+  { timeout: 95_000 }, async (t) => {
+  const instrument = spawn('adb', ['-s', serial, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class',
+    `${BUILD}.CocoMicSmokeTest#twoWayQrFromBrowser`, '-e', 'cocomicTestQr', 'true', RUNNER],
+  { stdio: ['ignore', 'pipe', 'pipe'] });
+  t.after(() => { if (instrument.exitCode == null) instrument.kill(); });
+  const lines = createInterface({ input: instrument.stdout });
+  const output = [];
+  instrument.stderr.on('data', (chunk) => output.push(chunk.toString()));
+  let flow;
+  for await (const line of lines) {
+    output.push(line);
+    const url = line.match(/^INSTRUMENTATION_STATUS: cocomicQrOffer=(https:\/\/.+)$/)?.[1];
+    if (!url || flow) continue;
+    flow = pairQrInBrowser(t, new URL(url)).then(() => null, (error) => error);
+  }
+  const result = output.join('\n');
+  assert.ok(flow, result);
+  const error = await flow;
+  if (error) throw new Error(result, { cause: error });
+  assert.match(result, /OK \(1 test\)/, result);
+});
+
+async function pairQrInBrowser(t, offer) {
+  assert.equal(offer.origin + offer.pathname, 'https://congthuc007.github.io/CocoMic/');
+  const pageUrl = new URL(process.env.COCOMIC_QR_PAGE ?? offer.href);
+  pageUrl.hash = offer.hash;
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
+    '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(18_000);
+  const sockets = [];
+  page.on('websocket', (socket) => sockets.push(socket.url()));
+  const response = await page.goto(pageUrl.href);
+  assert.equal(response?.status(), 200);
+  await page.getByRole('button', { name: 'Bật mic' }).click();
+  const canvas = page.getByRole('img', { name: 'Mã QR trả lời để máy chính quét' });
+  await canvas.waitFor({ state: 'visible' });
+  const { size, bits } = await canvas.evaluate((node) => {
+    const cell = 6; // Sample the rendered image, including its quiet zone.
+    const size = node.width / cell;
+    const rgba = node.getContext('2d').getImageData(0, 0, node.width, node.height).data;
+    const bytes = new Uint8Array(Math.ceil(size * size / 8));
+    for (let i = 0; i < size * size; i++) {
+      const x = i % size * cell + cell / 2;
+      const y = Math.floor(i / size) * cell + cell / 2;
+      if (rgba[(y * node.width + x) * 4] < 128) bytes[i >> 3] |= 1 << (i % 8);
+    }
+    return { size, bits: btoa(String.fromCharCode(...bytes)) };
+  });
+  adb('shell', 'am', 'broadcast', '-a', 'com.kaius.cocomic.test.QR_REPLY',
+    '--ei', 'size', String(size), '--es', 'canvas', bits);
+  await page.getByText('Mic đang phát. Giữ trang này mở khi hát.').waitFor();
+  assert.deepEqual(sockets, []);
+}

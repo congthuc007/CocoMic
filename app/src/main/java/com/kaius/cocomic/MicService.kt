@@ -89,6 +89,10 @@ class MicService : Service() {
             REFRESH_NOTIFICATION -> if (engine != null) showNotification(state.value) else stopSelf()
             OPEN_IPHONE_SETUP -> if (engine != null) openIphoneSetup() else stopSelf()
             CLOSE_IPHONE_SETUP -> if (engine != null) revokeIphoneSetup() else stopSelf()
+            ADD_QR_MIC -> if (engine != null) room?.addQrMic() else stopSelf()
+            ACCEPT_QR -> if (engine != null) {
+                intent.getStringExtra(QR_ANSWER)?.let { room?.acceptQr(it) }
+            } else stopSelf()
             ADMIT, KICK, PEER_MUTE, PEER_GAIN, PEER_PRESET -> {
                 val peer = intent.getStringExtra(PEER)
                 val active = room
@@ -112,10 +116,11 @@ class MicService : Service() {
         val gain = intent.getIntExtra(GAIN, DEFAULT_GAIN).coerceIn(0, 100)
         val origin = intent.getStringExtra(ORIGIN)?.let(::appSignalingOrigin)
         val hostLan = intent.getBooleanExtra(HOST_LAN, false)
-        val remote = if (origin != null || hostLan) RemoteMixer() else null
+        val qrMode = intent.getBooleanExtra(QR_MODE, false)
+        val remote = if (origin != null || hostLan || qrMode) RemoteMixer() else null
         val captureLocal = remote == null || intent.getBooleanExtra(LOCAL_IN_ROOM, false)
         val starting = MicState(session = Session.STARTING, output = output, gain = gain,
-            room = if (remote != null) WirelessRoom() else null)
+            room = if (remote != null) WirelessRoom(qrMode = qrMode, qrCreating = qrMode) else null)
         state.value = starting
         try {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -130,7 +135,7 @@ class MicService : Service() {
             engine?.start()
             if (remote != null) {
                 if (hostLan) startLan(remote, requireNotNull(engine))
-                else if (origin != null) connectRoom(origin, remote)
+                else connectRoom(origin, remote)
             }
         } catch (error: RuntimeException) {
             onFinished(error.message ?: "Không thể chạy mic trong nền.")
@@ -167,7 +172,7 @@ class MicService : Service() {
         }, "CocoMic LAN HTTPS setup").start()
     }
 
-    private fun connectRoom(origin: HttpUrl, remote: RemoteMixer, local: LanRoomServer? = null) {
+    private fun connectRoom(origin: HttpUrl?, remote: RemoteMixer, local: LanRoomServer? = null) {
         room = RtcRoom(applicationContext, origin, remote, local) { updated ->
             mainExecutorCompat {
                 val current = state.value
@@ -380,6 +385,9 @@ class MicService : Service() {
         const val REFRESH_NOTIFICATION = "com.kaius.cocomic.REFRESH_NOTIFICATION"
         const val OPEN_IPHONE_SETUP = "com.kaius.cocomic.OPEN_IPHONE_SETUP"
         const val CLOSE_IPHONE_SETUP = "com.kaius.cocomic.CLOSE_IPHONE_SETUP"
+        const val ADD_QR_MIC = "com.kaius.cocomic.ADD_QR_MIC"
+        const val ACCEPT_QR = "com.kaius.cocomic.ACCEPT_QR"
+        const val QR_ANSWER = "qr_answer"
         const val ADMIT = "com.kaius.cocomic.ADMIT"
         const val KICK = "com.kaius.cocomic.KICK"
         const val PEER = "peer"
@@ -390,6 +398,7 @@ class MicService : Service() {
         const val ORIGIN = "origin"
         private const val LOCAL_IN_ROOM = "local_in_room"
         private const val HOST_LAN = "host_lan"
+        private const val QR_MODE = "qr_mode"
         const val GAIN = "com.kaius.cocomic.GAIN"
         const val OVERLAY = "com.kaius.cocomic.OVERLAY"
         const val ROUTE = "route"
@@ -408,14 +417,16 @@ class MicService : Service() {
         private fun parsePreset(name: String?) = VoicePreset.entries.firstOrNull { it.name == name } ?: VoicePreset.DRY
 
         // Reserve the session synchronously so a second tap cannot enqueue another start.
-        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl?, localInRoom: Boolean, hostLan: Boolean) {
+        fun start(context: Context, output: Output, gain: Int, origin: HttpUrl?, localInRoom: Boolean,
+            hostLan: Boolean, qrMode: Boolean) {
             if (state.value.session != Session.IDLE) return
             val previous = state.value
             state.value = MicState(session = Session.STARTING, output = output, gain = gain,
-                room = if (origin != null || hostLan) WirelessRoom() else null)
+                room = if (origin != null || hostLan || qrMode) WirelessRoom(qrMode = qrMode, qrCreating = qrMode) else null)
             try {
                 context.startForegroundService(command(context, START).putExtra(ROUTE, output.name).putExtra(GAIN, gain)
-                    .putExtra(ORIGIN, origin?.toString()).putExtra(LOCAL_IN_ROOM, localInRoom).putExtra(HOST_LAN, hostLan))
+                    .putExtra(ORIGIN, origin?.toString()).putExtra(LOCAL_IN_ROOM, localInRoom)
+                    .putExtra(HOST_LAN, hostLan).putExtra(QR_MODE, qrMode))
             } catch (error: RuntimeException) {
                 state.value = previous
                 throw error

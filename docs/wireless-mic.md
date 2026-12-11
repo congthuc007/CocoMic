@@ -1,6 +1,17 @@
 # Mic không dây CocoMic
 
-Máy Android chạy CocoMic và phát YouTube. Điện thoại thứ hai mở liên kết phòng trong Safari hoặc Chrome, xin vào phòng và bật mic sau khi được máy chính chấp nhận. Giọng hát đi trực tiếp qua WebRTC trên mạng chung. HTTPS và WebSocket phục vụ trang web và trao đổi thông tin kết nối.
+Máy Android chạy CocoMic, nhận giọng và phát cùng YouTube. Điện thoại phụ dùng Safari hoặc Chrome. Giọng hát đi trực tiếp qua WebRTC trên mạng chung.
+
+## Ghép mic bằng QR hai chiều
+
+Dùng CocoMic v0.4.0, Safari trên iOS 16.4 trở lên hoặc Chrome hiện hành. Hai máy ở cùng Wi-Fi hoặc hotspot. Máy phụ cần Internet để mở trang mic tĩnh trên GitHub Pages.
+
+1. Trên Android, chọn **Mic không dây → QR hai chiều → Tạo phòng**. Chọn **Dùng thêm mic máy chính** trước khi tạo phòng nếu muốn dùng cả mic tích hợp.
+2. Trên iPhone, quét QR của Android và mở bằng Safari. Nhấn **Bật mic**, cho phép dùng micro và đợi trang hiện **QR trả lời**.
+3. Trên Android, nhấn **Quét QR trả lời** và đưa mã trên iPhone vào khung. Khi kết nối thành công, trang báo **Mic đang phát**. Giữ trang mở trong lúc hát. Nếu camera khó đọc, chọn **Hiện mã để sao chép** ở trang mic và **Nhập mã trả lời** trên Android.
+4. Dùng **Tạo QR ghép mic** cho từng điện thoại tiếp theo, tối đa bốn mic. QR chờ ghép có hiệu lực 3 phút. Chọn **Đổi mã QR** để hủy một mã đang chờ và tạo mã khác.
+
+GitHub Pages chỉ phục vụ HTML, CSS và JavaScript qua HTTPS. Hai mã QR trao đổi thông tin WebRTC và giọng đi thẳng từ máy phụ sang Android. iPhone cấp quyền mic trong Safari khi được hỏi. [Trang mic CocoMic](https://congthuc007.github.io/CocoMic/)
 
 ## Dùng điện thoại Android làm máy chủ
 

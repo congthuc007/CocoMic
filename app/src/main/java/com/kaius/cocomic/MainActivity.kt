@@ -43,6 +43,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -56,15 +58,21 @@ class MainActivity : ComponentActivity() {
     private var serverCheckTarget by mutableStateOf<HttpUrl?>(null)
     private var serverCheckResult by mutableStateOf<RoomServerCheck?>(null)
     private var includeHostMic by mutableStateOf(false)
-    private var localMode by mutableStateOf(true)
+    private var roomMode by mutableStateOf(RoomMode.WIFI)
     private var pendingRoomOrigin: HttpUrl? = null
     private var pendingLanRoom = false
+    private var pendingQrRoom = false
+
+    private val qrScanner = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.let(::acceptQr)
+    }
 
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startPendingMic() else {
             pendingStart = false
             pendingRoomOrigin = null
             pendingLanRoom = false
+            pendingQrRoom = false
             notice = "Cần cấp quyền mic cho CocoMic trong Cài đặt Android."
         }
     }
@@ -83,8 +91,9 @@ class MainActivity : ComponentActivity() {
         serverAddress = savedInstanceState?.getString(MicService.ORIGIN)
             ?: getPreferences(MODE_PRIVATE).getString(MicService.ORIGIN, "").orEmpty()
         includeHostMic = savedInstanceState?.getBoolean("include_host_mic") ?: false
-        localMode = savedInstanceState?.getBoolean("local_room_mode", true) ?: true
+        roomMode = savedInstanceState?.getString("room_mode")?.let(RoomMode::valueOf) ?: RoomMode.WIFI
         pendingLanRoom = savedInstanceState?.getBoolean("pending_lan_room") ?: false
+        pendingQrRoom = savedInstanceState?.getBoolean("pending_qr_room") ?: false
         pendingRoomOrigin = savedInstanceState?.getString("pending_room")?.let(::appSignalingOrigin)
         val session = MicService.current.value
         selected = session.output ?: savedInstanceState?.getString(MicService.ROUTE)?.let(Output::valueOf) ?: Output.SPEAKER
@@ -160,8 +169,8 @@ class MainActivity : ComponentActivity() {
                         if (running) OutlinedButton(onClick = ::toggleOverlay) {
                             Text(if (state.overlay) "Ẩn nút nổi" else "Hiện nút nổi khi hát")
                         }
-                        if (idle) RoomSetup(serverAddress, localMode, {
-                            localMode = it
+                        if (idle) RoomSetup(serverAddress, roomMode, {
+                            roomMode = it
                             serverCheckTarget = null
                             serverCheckResult = null
                         }, !pendingStart, includeHostMic, ::editServer,
@@ -181,7 +190,9 @@ class MainActivity : ComponentActivity() {
                         state.room?.let { room ->
                             RoomPanel(room, state.lanTrust, state.iphoneSetupUrl, ::toggleIphoneSetup,
                                 ::shareCertificate, ::shareRoom, { commandPeer(MicService.ADMIT, it) },
-                                { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset)
+                                { commandPeer(MicService.KICK, it) }, ::mutePeer, ::adjustPeerGain, ::setPeerPreset,
+                                { startService(MicService.command(this@MainActivity, MicService.ADD_QR_MIC)) },
+                                ::scanQr, ::acceptQr)
                         }
                         if (running) EffectsPanel(state.effects) { startService(MicService.effects(this@MainActivity, it)) }
                         Card(modifier = Modifier.fillMaxWidth()) {
@@ -234,18 +245,20 @@ class MainActivity : ComponentActivity() {
         outState.putInt(MicService.GAIN, gain)
         outState.putString(MicService.ORIGIN, serverAddress)
         outState.putBoolean("include_host_mic", includeHostMic)
-        outState.putBoolean("local_room_mode", localMode)
+        outState.putString("room_mode", roomMode.name)
         outState.putBoolean("pending_lan_room", pendingLanRoom)
+        outState.putBoolean("pending_qr_room", pendingQrRoom)
         outState.putString("pending_room", pendingRoomOrigin?.toString())
         outState.putBoolean("permission_pending", pendingStart)
         super.onSaveInstanceState(outState)
     }
 
-    private fun requestMic(origin: HttpUrl? = null, hostLan: Boolean = false) {
+    private fun requestMic(origin: HttpUrl? = null, hostLan: Boolean = false, qrMode: Boolean = false) {
         notice = null
         pendingStart = true
         pendingRoomOrigin = origin
         pendingLanRoom = hostLan
+        pendingQrRoom = qrMode
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) startPendingMic()
         else microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
     }
@@ -253,14 +266,20 @@ class MainActivity : ComponentActivity() {
     private fun startPendingMic() {
         val origin = pendingRoomOrigin
         val hostLan = pendingLanRoom
+        val qrMode = pendingQrRoom
         pendingRoomOrigin = null
         pendingLanRoom = false
-        startMic(origin, localInRoom = origin != null || hostLan, hostLan = hostLan)
+        pendingQrRoom = false
+        startMic(origin, localInRoom = origin != null || hostLan || qrMode, hostLan = hostLan, qrMode = qrMode)
     }
 
     private fun startRoom() {
         notice = null
-        if (localMode) {
+        if (roomMode == RoomMode.QR) {
+            if (includeHostMic) requestMic(qrMode = true) else startMic(null, qrMode = true)
+            return
+        }
+        if (roomMode == RoomMode.WIFI) {
             if (includeHostMic) requestMic(hostLan = true) else startMic(null, hostLan = true)
             return
         }
@@ -292,7 +311,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun measurementOrigin(state: MicState): HttpUrl? =
-        state.room?.joinUrl?.toHttpUrlOrNull() ?: if (state.lanTrust == null) appSignalingOrigin(serverAddress) else null
+        if (state.room?.qrMode == true) null
+        else state.room?.joinUrl?.toHttpUrlOrNull() ?: if (state.lanTrust == null) appSignalingOrigin(serverAddress) else null
 
     private fun openAcousticMeasurement() {
         val origin = measurementOrigin(MicService.current.value) ?: return
@@ -335,6 +355,23 @@ class MainActivity : ComponentActivity() {
         startService(MicService.command(this, action))
     }
 
+    private fun scanQr() {
+        qrScanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Đưa QR trả lời trên máy phụ vào khung")
+            .setBeepEnabled(false).setOrientationLocked(false))
+    }
+
+    private fun acceptQr(code: String) {
+        val room = MicService.current.value.room
+        if (room?.qrMode != true || room.joinUrl == null) return
+        if (code.length > QrExchange.MAX_CODE || !code.trimStart().startsWith(QrExchange.ANSWER_PREFIX)) {
+            notice = "Hãy quét mã trả lời do trang mic CocoMic hiển thị."
+            return
+        }
+        notice = null
+        startService(MicService.command(this, MicService.ACCEPT_QR).putExtra(MicService.QR_ANSWER, code))
+    }
+
     private fun shareLink(link: String, title: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link)
         startActivity(Intent.createChooser(send, title))
@@ -369,10 +406,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startMic(origin: HttpUrl?, localInRoom: Boolean = false, hostLan: Boolean = false) {
+    private fun startMic(origin: HttpUrl?, localInRoom: Boolean = false, hostLan: Boolean = false, qrMode: Boolean = false) {
         pendingStart = false
         try {
-            MicService.start(this, selected, gain, origin, localInRoom, hostLan)
+            MicService.start(this, selected, gain, origin, localInRoom, hostLan, qrMode)
         } catch (error: IllegalStateException) {
             notice = "Không khởi động được mic. Hãy mở lại CocoMic rồi thử lại."
             return

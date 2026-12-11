@@ -1,6 +1,8 @@
 package com.kaius.cocomic
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
@@ -9,6 +11,7 @@ import android.os.Bundle
 import android.os.PatternMatcher
 import android.os.SystemClock
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,6 +19,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.content.ContextCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import org.junit.Assume.assumeTrue
@@ -33,6 +38,12 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import java.util.Base64
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
@@ -182,6 +193,61 @@ class CocoMicSmokeTest {
             stop("Đóng phòng")
         }
     }
+
+    @Test fun twoWayQrFromBrowser() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("cocomicTestQr") == "true")
+        val result = LinkedBlockingQueue<Pair<Int, String>>()
+        val instrument = InstrumentationRegistry.getInstrumentation()
+        val context = instrument.targetContext
+        val action = "com.kaius.cocomic.test.QR_REPLY"
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                intent.getStringExtra("canvas")?.let { result.offer(intent.getIntExtra("size", 0) to it) }
+            }
+        }
+        val filter = IntentFilter(action)
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+        ui.onNodeWithText("QR hai chiều").performScrollTo().performClick()
+        ui.onNodeWithText("Tạo phòng").performScrollTo().performClick()
+        try {
+            ui.waitUntil(20_000) {
+                val room = MicService.current.value.room
+                room?.joinUrl != null || room?.message != null
+            }
+            val room = requireNotNull(MicService.current.value.room)
+            val url = requireNotNull(room.joinUrl) { room.message ?: "Missing first QR" }
+            val bitmap = ui.onNodeWithContentDescription("Mã QR ghép mic hai chiều").performScrollTo()
+                .captureToImage().asAndroidBitmap()
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val decoded = decodeQr(bitmap.width, bitmap.height, pixels)
+            assertEquals(url, decoded)
+            instrument.sendStatus(22, Bundle().apply { putString("cocomicQrOffer", decoded) })
+            val (size, canvas) = requireNotNull(result.poll(35, TimeUnit.SECONDS)) { "No QR reply from browser" }
+            assertTrue(size in 29..185)
+            val bits = Base64.getDecoder().decode(canvas)
+            val width = size * 4
+            val raster = IntArray(width * width) { pixel ->
+                val cell = pixel / width / 4 * size + (pixel % width) / 4
+                if ((bits[cell / 8].toInt() and (1 shl (cell % 8))) != 0) android.graphics.Color.BLACK
+                else android.graphics.Color.WHITE
+            }
+            val answer = decodeQr(width, width, raster)
+            assertTrue(answer.startsWith(QrExchange.ANSWER_PREFIX))
+            ui.onNodeWithText("Nhập mã trả lời").performScrollTo().performClick()
+            ui.onNodeWithText("Mã từ trang mic").performTextReplacement(answer)
+            ui.onNodeWithText("Kết nối mic").performClick()
+            ui.waitUntil(25_000) { wirelessAudioReady(1) && MicService.current.value.diagnostics.inputPeak > 0.003f }
+            ui.activityRule.scenario.recreate()
+            ui.waitUntil(6_000) { wirelessAudioReady(1) && MicService.current.value.room?.joinUrl == null }
+        } finally {
+            context.unregisterReceiver(receiver)
+            stop("Đóng phòng")
+        }
+    }
+
+    private fun decodeQr(width: Int, height: Int, pixels: IntArray): String =
+        QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(width, height, pixels)))).text
 
     private fun fetchLanHttp(url: String): String {
         val endpoint = URI(url)

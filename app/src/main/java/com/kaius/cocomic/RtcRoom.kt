@@ -23,7 +23,8 @@ import org.webrtc.RTCStatsReport
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.audio.JavaAudioDeviceModule
-import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -54,16 +55,20 @@ internal data class WirelessRoom(
     val mics: List<WirelessMic> = emptyList(),
     val message: String? = null,
     val reconnecting: Boolean = false,
+    val qrMode: Boolean = false,
+    val qrCreating: Boolean = false,
 )
 
 internal class RtcRoom(
     private val context: Context,
-    private val origin: HttpUrl,
+    private val origin: HttpUrl?,
     private val mixer: RemoteMixer,
     private val localServer: LanRoomServer? = null,
     private val publish: (WirelessRoom) -> Unit,
 ) {
-    private val worker = Executors.newSingleThreadScheduledExecutor { Thread(it, "CocoMic WebRTC") }
+    private val worker = ScheduledThreadPoolExecutor(1, ThreadFactory { Thread(it, "CocoMic WebRTC") }).apply {
+        setExecuteExistingDelayedTasksAfterShutdownPolicy(false)
+    }
     private val closed = AtomicBoolean()
     private val members = linkedMapOf<String, Member>()
     private var socket: WebSocket? = null
@@ -73,6 +78,8 @@ internal class RtcRoom(
     private var resume: String? = null
     private var retries = 0
     private var reconnecting = false
+    private val qrMode = origin == null
+    private var qrPeer: String? = null
 
     fun start() = submit {
         try {
@@ -86,7 +93,7 @@ internal class RtcRoom(
             } finally {
                 module.release()
             }
-            connect()
+            if (qrMode) prepareQr() else connect()
             worker.scheduleWithFixedDelay({ if (!closed.get()) collectMetrics() }, 2, 2, TimeUnit.SECONDS)
         } catch (_: RuntimeException) {
             failRoom("Không khởi tạo được WebRTC trên thiết bị này.")
@@ -104,7 +111,90 @@ internal class RtcRoom(
         }
     }
 
-    fun kick(id: String) = submit { if (members.containsKey(id)) send("mic.kick", id) }
+    fun kick(id: String) = submit {
+        if (qrMode) {
+            remove(id)
+            snapshot()
+        } else if (members.containsKey(id)) send("mic.kick", id)
+    }
+
+    fun addQrMic() = submit {
+        if (!qrMode) return@submit
+        qrPeer?.let { cancelQr(it, null) }
+        prepareQr()
+    }
+
+    fun acceptQr(code: String) = submit {
+        val id = qrPeer ?: return@submit
+        val member = members[id] ?: return@submit
+        val peer = member.peer ?: return@submit
+        if (joinUrl == null || member.negotiating) return@submit
+        val answer = QrExchange.answer(code, id)
+        if (answer == null) {
+            snapshot("Mã trả lời không khớp với QR đang mở.")
+            return@submit
+        }
+        member.negotiating = true
+        peer.setRemoteDescription(sdpObserver(member, onSet = {
+            qrPeer = null
+            joinUrl = null
+            member.negotiating = false
+            member.remoteDescription = true
+            val connection = if (member.info.connection == MicConnection.CONNECTED) MicConnection.CONNECTED
+                else MicConnection.CONNECTING
+            activity(member, true, connection)
+            snapshot()
+        }, onFailure = { cancelQr(id, "Không đọc được mã trả lời. Tạo QR mới để thử lại.") }),
+            SessionDescription(SessionDescription.Type.ANSWER, answer))
+    }
+
+    private fun prepareQr() {
+        if (qrPeer != null || members.size >= 4) return
+        if (lanAddress(context) == null) {
+            snapshot("Kết nối Wi-Fi hoặc bật điểm phát trước khi tạo QR.")
+            return
+        }
+        val id = lanToken()
+        val member = add(id, "Mic QR") ?: return
+        qrPeer = id
+        val peer = createPeer(member) ?: return cancelQr(id, "Không khởi tạo được mic QR.")
+        if (peer.addTransceiver(org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_AUDIO,
+                RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.RECV_ONLY)) == null) {
+            return cancelQr(id, "Không mở được đường thu mic QR.")
+        }
+        val failed = { cancelQr(id, "Không tạo được mã QR. Kiểm tra Wi-Fi rồi thử lại.") }
+        peer.createOffer(sdpObserver(member, onCreate = { description ->
+            peer.setLocalDescription(sdpObserver(member, onSet = {
+                if (peer.iceGatheringState() == PeerConnection.IceGatheringState.COMPLETE) publishQr(member)
+            }, onFailure = failed), description)
+        }, onFailure = failed), MediaConstraints())
+        worker.schedule({ if (!closed.get() && qrPeer == id && joinUrl == null) publishQr(member) }, 10, TimeUnit.SECONDS)
+        worker.schedule({
+            if (!closed.get() && qrPeer == id) cancelQr(id, "QR đã hết hạn. Tạo mã mới để ghép lại.")
+        }, 3, TimeUnit.MINUTES)
+        snapshot()
+    }
+
+    private fun publishQr(member: Member) {
+        val id = member.info.id
+        if (qrPeer != id || joinUrl != null) return
+        val sdp = member.peer?.localDescription?.description
+        val url = sdp?.let { QrExchange.offer(id, it) }
+        if (url == null) {
+            cancelQr(id, "Không tạo được QR vừa kích thước. Kiểm tra Wi-Fi rồi thử lại.")
+            return
+        }
+        joinUrl = url
+        snapshot()
+    }
+
+    private fun cancelQr(id: String, message: String?) {
+        if (qrPeer != id) return
+        qrPeer = null
+        joinUrl = null
+        remove(id)
+        snapshot(message)
+    }
 
     fun mute(id: String, muted: Boolean) = submit {
         val member = members[id] ?: return@submit
@@ -141,7 +231,7 @@ internal class RtcRoom(
     }
 
     private fun connect() {
-        val request = Request.Builder().url(origin.newBuilder().encodedPath("/ws").build())
+        val request = Request.Builder().url(requireNotNull(origin).newBuilder().encodedPath("/ws").build())
         localServer?.let { request.header(LanRoomServer.HOST_HEADER, it.hostToken) }
         socket = (localServer?.client ?: HTTP).newWebSocket(request.build(), listener)
     }
@@ -172,7 +262,7 @@ internal class RtcRoom(
                 require(code.matches(ROOM_CODE))
                 roomId = code
                 resume = msg.getString("resume")
-                joinUrl = origin.newBuilder().fragment("room=$code").build().toString()
+                joinUrl = requireNotNull(origin).newBuilder().fragment("room=$code").build().toString()
                 snapshot()
             }
             "room.resumed" -> {
@@ -218,16 +308,7 @@ internal class RtcRoom(
     private fun offer(member: Member, description: String) {
         val id = member.info.id
         if (member.info.connection == MicConnection.PENDING || member.negotiating) return
-        val peer = member.peer ?: run {
-            val config = PeerConnection.RTCConfiguration(emptyList()).apply {
-                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-                tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
-            }
-            val created = factory?.createPeerConnection(config, observer(member)) ?: run { lost(member); return }
-            member.peer = created
-            created.setAudioRecording(false)
-            created
-        }
+        val peer = member.peer ?: createPeer(member) ?: run { lost(member); return }
         member.negotiating = true
         member.remoteDescription = false
         member.info = member.info.copy(connection = MicConnection.CONNECTING)
@@ -246,6 +327,17 @@ internal class RtcRoom(
             }), MediaConstraints())
         })
         peer.setRemoteDescription(observer, SessionDescription(SessionDescription.Type.OFFER, description))
+    }
+
+    private fun createPeer(member: Member): PeerConnection? {
+        val config = PeerConnection.RTCConfiguration(emptyList()).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.DISABLED
+        }
+        return factory?.createPeerConnection(config, observer(member))?.also {
+            member.peer = it
+            it.setAudioRecording(false)
+        }
     }
 
     private fun observer(member: Member) = object : PeerConnection.Observer {
@@ -268,13 +360,16 @@ internal class RtcRoom(
             }
         }
         override fun onIceCandidate(candidate: IceCandidate) = memberEvent(member) {
+            if (qrMode) return@memberEvent
             if (member.negotiating && member.outgoingIce.size < 64) member.outgoingIce.add(candidate)
             else sendCandidate(member.info.id, candidate)
         }
         override fun onSignalingChange(state: PeerConnection.SignalingState) = Unit
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState) = Unit
         override fun onIceConnectionReceivingChange(receiving: Boolean) = Unit
-        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) = Unit
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState) = memberEvent(member) {
+            if (qrMode && state == PeerConnection.IceGatheringState.COMPLETE) publishQr(member)
+        }
         override fun onIceCandidatesRemoved(candidates: Array<out IceCandidate>) = Unit
         override fun onAddStream(stream: MediaStream) = Unit
         override fun onRemoveStream(stream: MediaStream) = Unit
@@ -282,11 +377,12 @@ internal class RtcRoom(
         override fun onRenegotiationNeeded() = Unit
     }
 
-    private fun sdpObserver(member: Member, onSet: () -> Unit = {}, onCreate: (SessionDescription) -> Unit = {}) =
+    private fun sdpObserver(member: Member, onSet: () -> Unit = {}, onCreate: (SessionDescription) -> Unit = {},
+        onFailure: () -> Unit = { disposePeer(member); lost(member) }) =
         object : SdpObserver {
             override fun onCreateSuccess(description: SessionDescription) = memberEvent(member) { onCreate(description) }
             override fun onSetSuccess() = memberEvent(member, onSet)
-            override fun onCreateFailure(error: String) = memberEvent(member) { disposePeer(member); lost(member) }
+            override fun onCreateFailure(error: String) = memberEvent(member, onFailure)
             override fun onSetFailure(error: String) = onCreateFailure(error)
         }
 
@@ -384,7 +480,8 @@ internal class RtcRoom(
 
     private fun snapshot(message: String? = null) {
         val status = message ?: if (reconnecting) "Đang kết nối lại máy chủ…" else null
-        publish(WirelessRoom(joinUrl, members.values.map { it.info }, status, reconnecting))
+        publish(WirelessRoom(joinUrl, members.values.filter { it.info.id != qrPeer }.map { it.info },
+            status, reconnecting, qrMode, qrPeer != null && joinUrl == null))
     }
 
     private fun send(type: String, peer: String? = null, vararg fields: Pair<String, Any?>): Boolean {

@@ -1,8 +1,28 @@
 # Kiến trúc CocoMic
 
-CocoMic v0.3 chạy trên điện thoại Android chính. Điện thoại này tạo phòng, phục vụ trang mic, nhận và trộn giọng, rồi đưa giọng ra đầu ra media Android. Máy phụ chỉ cần trình duyệt. Chế độ **Cùng Wi-Fi** dùng được khi mạng nội bộ không có Internet. YouTube cần kết nối riêng để phát nội dung trực tuyến. [Cách tạo phòng và cài chứng chỉ](wireless-mic.md#dùng-điện-thoại-android-làm-máy-chủ)
+## QR hai chiều qua GitHub Pages
 
-## Hai luồng kết nối trong mạng nội bộ
+Trong v0.4.0, `RtcRoom` có thể mở một kết nối WebRTC nhận âm thanh cho mỗi mic và chuyển thông tin ghép nối sang QR. Không cần WebSocket hay dịch vụ ghép phòng trong chế độ này.
+
+```mermaid
+sequenceDiagram
+    participant A as CocoMic trên Android
+    participant I as Trình duyệt máy phụ
+    participant P as GitHub Pages
+    A->>I: QR mở trang HTTPS, kèm offer và ICE
+    I->>P: Tải trang và mã JavaScript
+    I->>I: Xin quyền mic, tạo answer và ICE
+    I->>A: QR trả lời cho đúng mã ghép
+    I->>A: Giọng trực tiếp qua WebRTC trên Wi-Fi
+```
+
+Offer nằm trong fragment của URL sau dấu `#`, phần này được trình duyệt giữ cục bộ khi tải trang. Offer và answer nén gzip để vừa QR. Android chỉ nhận answer có mã ghép khớp với QR đang mở. `RtcRoom` đưa PCM vào cùng bộ trộn với các chế độ khác. Các tệp tĩnh nằm trong `web-mic/qr/` và được đóng gói cho Pages bằng `signaling-server/build-pages.mjs`. [Hướng dẫn QR hai chiều](wireless-mic.md#ghép-mic-bằng-qr-hai-chiều)
+
+## Máy chủ HTTPS trong Android
+
+Trong chế độ **Cùng Wi-Fi**, điện thoại Android chính tạo phòng, phục vụ trang mic, nhận và trộn giọng, rồi đưa giọng ra đầu ra media Android. Máy phụ chỉ cần trình duyệt. Phòng dùng được khi mạng nội bộ không có Internet. YouTube cần kết nối riêng để phát nội dung trực tuyến. [Cách tạo phòng và cài chứng chỉ](wireless-mic.md#dùng-điện-thoại-android-làm-máy-chủ)
+
+### Hai luồng kết nối trong mạng nội bộ
 
 ```mermaid
 flowchart LR

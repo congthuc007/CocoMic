@@ -16,8 +16,8 @@ android {
         applicationId = "com.kaius.cocomic"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         if (cocomicAbi != null) ndk.abiFilters.add(cocomicAbi)
     }
@@ -58,6 +58,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.getstream:stream-webrtc-android:1.3.10")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("io.netty:netty-codec-http:4.1.141.Final")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.85")
     testImplementation("junit:junit:4.13.2")
