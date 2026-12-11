@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>CocoMic · Ghép mic bằng QR</title>
+<link rel="stylesheet" href="./mic.css">
+<link rel="stylesheet" href="./qr.css">
+<script type="module" src="./mic-qr.mjs"></script>
+<main>
+  <h1>CocoMic</h1>
+  <p>Ghép mic bằng QR hai chiều</p>
+  <p id="status" role="status" aria-live="polite">Đang kiểm tra mã phòng…</p>
+  <button id="start" disabled>Bật mic</button>
+  <button id="stop" hidden>Dừng mic</button>
+  <section id="reply" hidden>
+    <h2>QR trả lời</h2>
+    <p>Trên máy chính, nhấn <strong>Quét QR trả lời</strong> và quét mã dưới đây.</p>
+    <canvas id="code" role="img" aria-label="Mã QR trả lời để máy chính quét"></canvas>
+    <details>
+      <summary>Hiện mã để sao chép</summary>
+      <textarea id="text-code" aria-label="Mã trả lời" readonly rows="3"></textarea>
+    </details>
+  </section>
+  <footer>Tác giả · Nguyễn Công Thức</footer>
+</main>
+</html>

@@ -1,0 +1,17 @@
+#code {
+  display: block;
+  width: min(100%, 420px);
+  height: auto;
+  margin: 1rem auto;
+  image-rendering: pixelated;
+}
+
+summary { cursor: pointer; }
+
+textarea {
+  width: 100%;
+  margin-block: 0.5rem;
+  font: inherit;
+  color: inherit;
+  background: inherit;
+}

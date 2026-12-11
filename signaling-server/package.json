@@ -3,7 +3,9 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node server.mjs",
     "start:lan": "node lan.mjs",
@@ -14,6 +16,11 @@
     "test:webkit": "node --test test/webkit.test.mjs",
     "test:android": "node --test test/android.test.mjs"
   },
-  "dependencies": { "ws": "8.23.2" },
-  "devDependencies": { "playwright": "1.58.2" }
+  "dependencies": {
+    "qrcode-generator": "2.0.4",
+    "ws": "8.23.2"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
 }
