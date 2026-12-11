@@ -194,7 +194,7 @@ async function joinLanMic(t, url, setup, spki) {
   assert.match(await profile.getAttribute('href'), /\/CocoMic-LAN\.mobileconfig$/);
   const openRoom = page.getByRole('link', { name: 'Mở phòng mic' });
   assert.equal(await openRoom.getAttribute('href'), url.href);
-  await openRoom.click();
+  await Promise.all([page.waitForURL(url.href, { waitUntil: 'load' }), openRoom.click()]);
   assert.equal(await page.evaluate(() => isSecureContext && !!navigator.mediaDevices), true);
   await page.getByRole('textbox', { name: 'Tên mic' }).fill('Mic Wi-Fi');
   await page.getByRole('button', { name: 'Tham gia phòng' }).click();
