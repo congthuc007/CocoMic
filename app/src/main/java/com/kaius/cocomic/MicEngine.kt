@@ -48,7 +48,7 @@ internal class MicEngine(
     private val running = AtomicBoolean(true)
     val outputGate = MicOutputGate()
     @Volatile var gainPercent = DEFAULT_GAIN
-    @Volatile var voiceEffects = VoiceEffects()
+    @Volatile var voiceEffects = VoiceEffects(feedbackGuard = true)
 
     fun start() = Thread(::run, "CocoMic audio").start()
 
@@ -117,9 +117,10 @@ internal class MicEngine(
 
     private fun pump(mic: AudioRecord?, speaker: AudioTrack) {
         val buffer = ShortArray(BLOCK)
+        val voice = FloatArray(BLOCK)
         val inputClock = AudioTimestamp()
         val outputClock = AudioTimestamp()
-        val effects = VoiceProcessor()
+        val voiceOutput = VoiceOutput()
         val samples = LatencyWindow()
         var inputId: Int? = null
         var outputId: Int? = null
@@ -136,7 +137,8 @@ internal class MicEngine(
             if (mic != null && !fill(mic, buffer)) return
             val inputDevice = mic?.routedDevice
             val localReady = inputDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC
-            remote?.render(buffer, includeLocal = localReady)
+            if (remote != null) remote.render(voice, buffer.takeIf { localReady })
+            else for (index in voice.indices) voice[index] = buffer[index] / 32_768f
             val outputDevice = speaker.routedDevice
             val routeReady = (remote != null || localReady) && output.matches(outputDevice)
             val deviceChanged = inputId != inputDevice?.id || outputId != outputDevice?.id
@@ -153,18 +155,17 @@ internal class MicEngine(
             }
 
             val allowed = outputGate.canOutput()
-            val volume = if (allowed) gainPercent / 100f else 0f
+            val gain = gainPercent / 100f
+            val volume = if (allowed && gain > 0f) 1f else 0f
             if (outputVolume != volume) {
                 speaker.setVolume(volume)
                 outputVolume = volume
             }
-            for (sample in buffer) peak = maxOf(peak, abs(sample.toInt()) / 32_768f)
+            for (sample in voice) peak = maxOf(peak, abs(sample).coerceAtMost(1f))
             if (allowed && volume > 0f) {
-                effects.configure(voiceEffects)
-                for (index in buffer.indices) buffer[index] =
-                    (effects.process(buffer[index] / 32_768f) * 32_768f).toInt().coerceIn(-32768, 32767).toShort()
+                voiceOutput.render(voice, buffer, gain, voiceEffects)
             } else {
-                if (previouslyAudible) effects.reset()
+                if (previouslyAudible) voiceOutput.reset()
                 buffer.fill(0)
             }
             previouslyAudible = allowed && volume > 0f

@@ -2,23 +2,18 @@ package com.kaius.cocomic
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.abs
-import kotlin.math.withSign
 
 internal const val MAX_WEB_MIC_GAIN = 200
 
 internal class RemoteMixer {
     @Volatile private var channels = emptyMap<String, RemotePcm>()
-    private val mix = IntArray(SAMPLE_RATE / 100)
 
     fun add(id: String): RemotePcm = RemotePcm().also { channels = channels + (id to it) }
     fun remove(id: String) { channels = channels - id }
 
-    fun render(into: ShortArray, includeLocal: Boolean = false) {
-        mix.fill(0)
-        if (includeLocal) for (index in into.indices) mix[index] = into[index].toInt()
-        for (channel in channels.values) channel.addTo(mix)
-        for (index in into.indices) into[index] = mix[index].coerceIn(-32768, 32767).toShort()
+    fun render(into: FloatArray, local: ShortArray? = null) {
+        for (index in into.indices) into[index] = (local?.get(index) ?: 0) / 32_768f
+        for (channel in channels.values) channel.addTo(into)
     }
 }
 
@@ -55,7 +50,7 @@ internal class RemotePcm {
         }
     }
 
-    fun addTo(output: IntArray) {
+    fun addTo(output: FloatArray) {
         drain(output.size)
         val level = gain
         if (!active || level == 0f) {
@@ -69,16 +64,7 @@ internal class RemotePcm {
             processor.configure(VoiceEffects(next))
             lastPreset = next
         }
-        for (index in output.indices) {
-            val sample = processor.process(block[index] / 32_768f) * level
-            val magnitude = abs(sample)
-            // Keep normal gain linear. As boosted peaks approach full scale, ease them into the ceiling.
-            val limited = if (level > 1f && magnitude > 0.75f) {
-                val over = magnitude - 0.75f
-                (0.75f + 0.25f * over / (0.25f + over)).withSign(sample)
-            } else sample
-            output[index] += (limited * 32_768f).toInt()
-        }
+        for (index in output.indices) output[index] += processor.process(block[index] / 32_768f) * level
     }
 
     @Synchronized

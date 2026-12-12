@@ -44,7 +44,7 @@ internal data class MicState(
     val lanTrust: LanTrust? = null,
     val iphoneSetupUrl: String? = null,
     val overlay: Boolean = false,
-    val effects: VoiceEffects = VoiceEffects(),
+    val effects: VoiceEffects = VoiceEffects(feedbackGuard = true),
 ) {
     val muted: Boolean get() = muteReason != MuteReason.NONE
     val waitingForWebMic: Boolean get() = room != null && !diagnostics.hasLocalInput &&

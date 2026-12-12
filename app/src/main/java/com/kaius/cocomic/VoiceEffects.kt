@@ -59,7 +59,7 @@ internal class VoiceProcessor(private val sampleRate: Int = SAMPLE_RATE) {
     }
 
     fun process(normalized: Float): Float {
-        if (dry && !settings.feedbackGuard) return normalized
+        if (dry) return if (settings.feedbackGuard) protection.process(normalized, normalized) else normalized
         var signal = normalized
         if (!dry) {
             highPass = rumble * (highPass + signal - previous)
@@ -74,13 +74,13 @@ internal class VoiceProcessor(private val sampleRate: Int = SAMPLE_RATE) {
             gate += (target - gate) * if (target > gate) 0.08f else 0.0008f
             if (envelope > 0.126f) signal *= (0.126f + (envelope - 0.126f) / 3f) / envelope
             signal *= gate
+            if (settings.feedbackGuard) signal = protection.process(normalized, signal)
 
             val delayed = echo.feed(signal, 0.20f)
             val reflections = (room1.feed(signal, 0.34f) + room2.feed(signal, 0.27f)) * 0.5f
             signal += delayed * (settings.echo / 100f) + reflections * (settings.reverb / 100f)
         }
-        if (settings.feedbackGuard) signal = protection.process(normalized, signal)
-        return signal.coerceIn(-LIMIT, LIMIT)
+        return signal
     }
 
     fun reset() {
@@ -113,14 +113,14 @@ internal class VoiceProcessor(private val sampleRate: Int = SAMPLE_RATE) {
         fun clear() { history.fill(0f); position = 0 }
     }
 
-    private companion object { const val LIMIT = 0.89125f }
 }
 
 // Require a sustained, near-sinusoidal tone before engaging a temporary narrow notch.
 internal class FeedbackFilter(private val rate: Int) {
     private val detectionRate = rate / 4
     private val block = FloatArray(detectionRate / 25)
-    private val scores = FloatArray(detectionRate / 600 + 2)
+    private val scores = FloatArray(detectionRate / 350 + 2)
+    private val fadeStep = 1f / (rate * 8 / 1_000)
     private var index = 0
     private var downsample = 0
     private var estimate = 0f
@@ -133,6 +133,7 @@ internal class FeedbackFilter(private val rate: Int) {
     private var z1 = 0f
     private var z2 = 0f
     private var smoothed = 0f
+    private var wet = 0f
 
     fun process(detector: Float, audio: Float): Float {
         smoothed += (detector - smoothed) * 0.45f
@@ -141,18 +142,21 @@ internal class FeedbackFilter(private val rate: Int) {
             block[index++] = smoothed
             if (index == block.size) { index = 0; detect() }
         }
-        if (hold <= 0) return audio
-        hold--
+        wet = if (hold > 0) {
+            hold--
+            (wet + fadeStep).coerceAtMost(1f)
+        } else (wet - fadeStep).coerceAtLeast(0f)
+        if (wet == 0f) return audio
         val result = b0 * audio + z1
         z1 = b1 * (audio - result) + z2
         z2 = b0 * audio - a2 * result
-        return result
+        return audio + wet * (result - audio)
     }
 
     private fun detect() {
         var energy = 0f
         for (sample in block) energy += sample * sample
-        val hz = if (energy > block.size * 0.0036f) findTone(energy) else 0f
+        val hz = if (energy > block.size * 0.001225f) findTone(energy) else 0f
         if (hz <= 0f || abs(estimate - hz) > hz * 0.04f) {
             streak = 0
             estimate = hz
@@ -208,6 +212,7 @@ internal class FeedbackFilter(private val rate: Int) {
         estimate = 0f
         streak = 0
         hold = 0
+        wet = 0f
         z1 = 0f
         z2 = 0f
     }

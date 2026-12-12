@@ -64,6 +64,8 @@ adb -s emulator-5568 reverse --remove tcp:18443
 
 ## Kiểm tra trên điện thoại thật
 
+Để kiểm tra v0.4.2, phát cùng một đoạn nhạc trên YouTube, thử giọng thường và câu hát lớn ở cùng mức giọng, rồi lặp lại trên loa máy và loa Bluetooth. Ghi model máy và loa, mức media, mức giọng, preset và vị trí mic. So sánh từng lượt **Giảm hú** bật và tắt ở mức an toàn. Nếu nghe rít, dừng lượt đó và ghi lại cài đặt.
+
 1. Cài APK `0.4.1` lên Android. Thử mic tích hợp với loa máy, sau đó thử lại với loa Bluetooth. Mở YouTube và thử cân bằng giọng bằng **Mức giọng hát**. Với mic web nhỏ, tăng riêng **Mức giọng** của mic đó và nghe thử khi hát lớn.
 2. Với từng đầu ra, ghi model điện thoại, phiên bản Android, model loa, ước tính trong app, trung vị đo âm học và hiện tượng hú hoặc đứt tiếng. Làm theo [cách đo độ trễ](../README.md#đo-độ-trễ).
 3. Thử **QR hai chiều** trên iPhone dùng Safari. Dùng Camera iPhone quét QR đầu và camera trong Android quét QR trả lời. Lặp lại với hotspot. Sau đó kiểm tra lại chế độ **Cùng Wi-Fi**, mức giọng, ngắt từng mic và mở khóa màn hình. [Hướng dẫn mic không dây](wireless-mic.md)

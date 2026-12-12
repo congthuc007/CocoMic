@@ -29,7 +29,7 @@ Chọn APK `arm64-install.apk` cho máy Android ARM 64-bit. Nếu chưa rõ ki�
 
 Trong lúc phiên đang chạy, chọn **Hiện nút nổi khi hát** và cấp quyền hiển thị trên ứng dụng khác để mở bảng chỉnh nhanh khi dùng YouTube. Kéo nút đến vị trí thuận tay. Chạm nút để chỉnh mức giọng, tắt tiếng hoặc dừng phiên. Có thể quay lại CocoMic hoặc ẩn nút ngay từ bảng nổi.
 
-Mục **Hiệu ứng giọng hát** áp dụng lên phần giọng do CocoMic phát. Có thể chọn preset cho toàn phiên hoặc cho từng mic web. **Tùy chỉnh EQ và vang** có Echo, Reverb, Bass, Mid và Treble. Chế độ **Gốc** hữu ích khi đo độ trễ. **Giảm hú** thử phát hiện và giảm một âm cao kéo dài. Khi có hú, tắt tiếng và giảm âm lượng trước khi thử lại.
+Mục **Hiệu ứng giọng hát** áp dụng lên phần giọng do CocoMic phát. Có thể chọn preset cho toàn phiên hoặc cho từng mic web. **Tùy chỉnh EQ và vang** có Echo, Reverb, Bass, Mid và Treble. Chế độ **Gốc** hữu ích khi đo độ trễ. Từ v0.4.2, **Giảm hú** bật mặc định và bộ giới hạn đỉnh bảo vệ tín hiệu giọng sau khi trộn. Khi có hú, tắt tiếng và giảm âm lượng trước khi thử lại.
 
 **Loa máy** và **Loa Bluetooth** là lựa chọn đầu ra để kiểm tra trong CocoMic. Android định tuyến media cho cả YouTube và mic. Nếu đầu ra thực tế sai hoặc đầu vào không phải mic tích hợp, CocoMic giữ im lặng. Khi đang chạy mà đường âm thanh bị mất, khôi phục đúng đường ra rồi nhấn **Bỏ tắt tiếng**.
 
