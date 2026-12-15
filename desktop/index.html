@@ -15,10 +15,8 @@
   section { background: #17282b; border: 1px solid #345052; border-radius: 1rem; padding: 1rem; margin: 1rem 0; }
   .controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
   button, a.button { padding: .55rem .9rem; border: 1px solid #507478; border-radius: .5rem; background: #233d41; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
-  button.primary { background: #a4e7d6; border-color: #a4e7d6; color: #17282b; font-weight: 650; }
+  .controls .primary { background: #a4e7d6; border-color: #a4e7d6; color: #17282b; font-weight: 650; }
   button:disabled { opacity: .55; cursor: default; }
-  input[type="url"] { box-sizing: border-box; width: min(100%, 22rem); padding: .55rem .7rem; background: #101b1d; color: inherit; border: 1px solid #507478; border-radius: .5rem; font: inherit; }
-  #pin-room .controls { margin-top: .4rem; }
   button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #a4e7d6; outline-offset: 3px; }
   canvas { display: block; max-width: 100%; height: auto; margin: .75rem 0; }
   textarea { box-sizing: border-box; width: 100%; margin: .6rem 0; background: #101b1d; color: inherit; font: inherit; }
@@ -29,15 +27,8 @@
 <main>
   <h1>CocoMic</h1>
   <p class="note">Dùng điện thoại làm mic và hát qua loa laptop.</p>
-  <form id="pin-room">
-    <label for="server">Địa chỉ HTTPS của máy chủ CocoMic</label>
-    <div class="controls">
-      <input id="server" type="url" placeholder="https://mic.example.com" required>
-      <button class="primary">Ghép QR và mã 4 số</button>
-    </div>
-    <p id="server-status" role="status"></p>
-  </form>
   <div class="controls">
+    <!-- pin pairing link -->
     <button id="start">Ghép bằng QR và mã chữ</button>
     <button id="stop" disabled>Ngắt mic</button>
     <a class="button" href="https://www.youtube.com/results?search_query=karaoke" target="_blank" rel="noopener noreferrer">Mở YouTube</a>

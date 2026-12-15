@@ -18,20 +18,6 @@
   const phonePage = 'https://congthuc007.github.io/CocoMic/';
   let session;
 
-  const server = element('server');
-  try { server.value = localStorage.getItem('cocomic-server') ?? ''; } catch { /* File storage may be unavailable. */ }
-  element('pin-room').addEventListener('submit', (event) => {
-    event.preventDefault();
-    const url = new URL(server.value);
-    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-    if ((url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) || url.username || url.password) {
-      element('server-status').textContent = 'Nhập địa chỉ HTTPS của máy chủ CocoMic.';
-      return;
-    }
-    try { localStorage.setItem('cocomic-server', url.origin); } catch { /* Optional preference. */ }
-    location.assign(new URL('/laptop', url));
-  });
-
   function base64Url(bytes) {
     return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
   }

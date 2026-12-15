@@ -162,7 +162,7 @@ async function onSignal(current, data) {
   }
 }
 
-start.addEventListener('click', () => {
+function startRoom() {
   if (room) return;
   const socket = new WebSocket(endpoint);
   const current = { socket };
@@ -177,7 +177,10 @@ start.addEventListener('click', () => {
     signals = signals.then(() => onSignal(current, JSON.parse(data)))
       .catch(() => end(current, 'Không thiết lập được đường truyền mic. Tạo mã mới để thử lại.'));
   });
-});
+}
+
+start.addEventListener('click', startRoom);
+if (new URLSearchParams(location.search).get('pair') === '1') startRoom();
 
 request.addEventListener('submit', (event) => {
   event.preventDefault();

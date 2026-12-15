@@ -13,7 +13,17 @@ const [template, generator, receiver, generatorLicense] = await Promise.all([
 ]);
 const scripts = [generator, receiver].map((source) => `<script>\n${source}\n</script>`);
 const notices = `<!--\n${generatorLicense}\n-->`;
-const html = template.replace('<!-- bundled scripts -->', () => [...scripts, notices].join('\n'));
+const domain = process.env.COCOMIC_DOMAIN?.trim();
+let pairingLink = '';
+if (domain) {
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)*(?::\d{1,5})?$/i.test(domain)) {
+    throw new Error('COCOMIC_DOMAIN must be a hostname, without https:// or a path.');
+  }
+  const url = new URL('/laptop?pair=1', `https://${domain}`);
+  pairingLink = `<a class="button primary" href="${url.href}">Ghép QR và mã 4 số</a>`;
+}
+const html = template.replace('<!-- pin pairing link -->', () => pairingLink)
+  .replace('<!-- bundled scripts -->', () => [...scripts, notices].join('\n'));
 
 const build = join(directory, 'build');
 await mkdir(build, { recursive: true });
