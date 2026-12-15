@@ -5,13 +5,14 @@ import { join } from 'node:path';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const read = (path) => readFile(join(directory, path), 'utf8');
-const [template, generator, receiver, generatorLicense] = await Promise.all([
+const [template, generator, voice, receiver, generatorLicense] = await Promise.all([
   read('index.html'),
   read('node_modules/qrcode-generator/dist/qrcode.js'),
+  read('../web-mic/voice-output.js'),
   read('receiver.js'),
   read('../web-mic/qr/THIRD-PARTY-NOTICES.txt'),
 ]);
-const scripts = [generator, receiver].map((source) => `<script>\n${source}\n</script>`);
+const scripts = [generator, voice, receiver].map((source) => `<script>\n${source}\n</script>`);
 const notices = `<!--\n${generatorLicense}\n-->`;
 const domain = process.env.COCOMIC_DOMAIN?.trim();
 let pairingLink = '';

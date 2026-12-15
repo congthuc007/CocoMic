@@ -1,4 +1,5 @@
 import qrcode from '/qrcode.mjs';
+import '/voice-output.js';
 
 const byId = (id) => document.getElementById(id);
 const status = byId('status');
@@ -8,16 +9,13 @@ const request = byId('request');
 const pin = byId('pin');
 const accept = byId('accept');
 const stop = byId('stop');
-const voice = byId('voice');
-const mute = byId('mute');
-const volume = byId('volume');
-const play = byId('play');
+const voice = globalThis.createVoiceOutput(byId('volume'), byId('volume-value'), byId('mute'), byId('play'));
 const endpoint = new URL('/ws', location.href);
 endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 let room;
 
-function renderQr(roomId) {
-  const url = new URL('/', location.href);
+function renderQr(roomId, phoneOrigin) {
+  const url = new URL('/', phoneOrigin ?? location.href);
   url.hash = new URLSearchParams({ laptop: roomId });
   const qr = qrcode(0, 'L');
   qr.addData(url.href);
@@ -45,11 +43,7 @@ function clearMic(current) {
   current.peer?.close();
   current.peer = null;
   current.mic = null;
-  voice.srcObject = null;
-  voice.muted = false;
-  mute.textContent = 'Tắt tiếng';
-  mute.disabled = true;
-  play.hidden = true;
+  voice.disconnect();
   request.hidden = true;
   pin.value = '';
   accept.disabled = false;
@@ -68,15 +62,6 @@ function end(current, message) {
   status.textContent = message;
 }
 
-async function playVoice(current) {
-  try {
-    await voice.play();
-    if (room === current) play.hidden = true;
-  } catch {
-    if (room === current && voice.srcObject) play.hidden = false;
-  }
-}
-
 function receiveMic(current, id) {
   const peer = new RTCPeerConnection({ iceServers: [] });
   peer.onicecandidate = ({ candidate }) => {
@@ -84,11 +69,9 @@ function receiveMic(current, id) {
     send(current, { type: 'rtc.ice', peer: id, candidate: candidate.candidate,
       mid: candidate.sdpMid, index: candidate.sdpMLineIndex });
   };
-  peer.ontrack = ({ track }) => {
+  peer.ontrack = (event) => {
     if (room !== current || current.peer !== peer) return;
-    voice.srcObject = new MediaStream([track]);
-    mute.disabled = false;
-    void playVoice(current);
+    voice.connect(event);
   };
   peer.onconnectionstatechange = () => {
     if (room !== current || current.peer !== peer) return;
@@ -105,7 +88,7 @@ async function onSignal(current, data) {
   switch (data.type) {
     case 'room.created':
       if (!data.confirmPin) return end(current, 'Máy chủ cần cập nhật để hỗ trợ mã 4 số.');
-      renderQr(data.room);
+      renderQr(data.room, data.phoneOrigin);
       pairing.hidden = false;
       status.textContent = 'Chờ điện thoại quét QR.';
       current.expiry = setTimeout(() => {
@@ -190,12 +173,3 @@ request.addEventListener('submit', (event) => {
 });
 stop.addEventListener('click', () => { if (room) end(room, 'Đã đóng phòng.'); });
 window.addEventListener('pagehide', () => { if (room) end(room, 'Đã đóng phòng.'); });
-
-function updateVolume() { voice.volume = Number(volume.value) / 100; }
-updateVolume();
-volume.addEventListener('input', updateVolume);
-mute.addEventListener('click', () => {
-  voice.muted = !voice.muted;
-  mute.textContent = voice.muted ? 'Bỏ tắt tiếng' : 'Tắt tiếng';
-});
-play.addEventListener('click', () => { if (room) void playVoice(room); });

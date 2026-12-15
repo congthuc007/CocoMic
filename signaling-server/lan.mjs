@@ -21,7 +21,9 @@ function availableAddresses() {
 
 function openssl() {
   const git = join(process.env.ProgramFiles || 'C:\\Program Files', 'Git', 'usr', 'bin', 'openssl.exe');
-  return process.env.COCOMIC_OPENSSL || (process.platform === 'win32' && existsSync(git) ? git : 'openssl');
+  const userGit = join(process.env.LOCALAPPDATA || homedir(), 'Programs', 'Git', 'usr', 'bin', 'openssl.exe');
+  const bundled = process.platform === 'win32' && [git, userGit].find(existsSync);
+  return process.env.COCOMIC_OPENSSL || bundled || 'openssl';
 }
 
 async function reusable(serverCert, serverKey, root, address) {
@@ -77,6 +79,7 @@ export async function lanCertificate(folder, address) {
 
 async function main() {
   const { values } = parseArgs({ options: { address: { type: 'string' }, port: { type: 'string', default: '8443' },
+    'laptop-port': { type: 'string' },
     'cert-dir': { type: 'string', default: join(process.env.LOCALAPPDATA || homedir(), 'CocoMic', 'lan-certificates') } } });
   const address = values.address;
   const matches = availableAddresses();
@@ -85,14 +88,22 @@ async function main() {
   }
   const port = Number(values.port);
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Use a port from 1024 to 65535.');
+  const laptopPort = values['laptop-port'] === undefined ? undefined : Number(values['laptop-port']);
+  if (laptopPort !== undefined && (!Number.isInteger(laptopPort) || laptopPort < 1024 || laptopPort > 65535 ||
+      (address === '127.0.0.1' && port === laptopPort))) throw new Error('Choose a free laptop port from 1024 to 65535.');
   const { tls, caFile } = await lanCertificate(values['cert-dir'], address);
   const origin = new URL(`https://${address}:${port}`).origin;
-  const app = createSignalingServer({ publicOrigin: origin, tls });
+  const app = createSignalingServer({ publicOrigin: origin, tls, laptopPort });
   app.server.listen(port, address, () => {
     console.log(`CocoMic HTTPS: ${origin}`);
     console.log(`Public CA certificate for your test devices: ${caFile}`);
   });
-  app.server.once('error', (error) => { console.error(error.message); void app.close(); process.exitCode = 1; });
+  if (app.laptopServer) app.laptopServer.listen(laptopPort, '127.0.0.1', () => {
+    console.log(`CocoMic laptop: http://127.0.0.1:${laptopPort}/laptop?pair=1`);
+  });
+  for (const server of [app.server, app.laptopServer].filter(Boolean)) {
+    server.once('error', (error) => { console.error(error.message); void app.close(); process.exitCode = 1; });
+  }
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => void app.close());
 }
 

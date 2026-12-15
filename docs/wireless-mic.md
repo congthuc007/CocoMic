@@ -64,6 +64,19 @@ Lệnh in địa chỉ HTTPS và đường dẫn tới file công khai `CocoMic-
 2. Trên iPhone, cài file chứng chỉ rồi vào **Cài đặt → Cài đặt chung → Giới thiệu → Cài đặt tin cậy chứng nhận** và bật tin cậy cho **CocoMic Local Development CA**. Sau buổi thử, có thể gỡ CA khỏi các thiết bị đã cài. [Hướng dẫn chứng chỉ của Apple](https://support.apple.com/en-us/102390)
 3. Chọn **Máy chủ riêng**, nhập địa chỉ in ra vào CocoMic trên Android, tạo phòng rồi quét QR bằng điện thoại còn lại. Khi cần thử với người dùng khác, dùng máy chủ tên miền có chứng chỉ công khai theo mục bên dưới.
 
+## Ghép laptop và điện thoại trên cùng Wi-Fi
+
+Nối hai máy vào cùng Wi-Fi. Dùng Node.js và OpenSSL như ở mục trên. Thay địa chỉ ví dụ bằng IPv4 Wi-Fi của laptop.
+
+```powershell
+npm.cmd --prefix signaling-server ci
+npm.cmd --prefix signaling-server run start:lan -- --address 192.168.1.54 --laptop-port 8765
+```
+
+Trên điện thoại, cài và bật tin cậy cho chứng chỉ công khai `CocoMic-Local-CA.cer` do lệnh in ra, theo các bước ở mục trên. Giữ tệp khóa trên laptop. Mở `http://127.0.0.1:8765/laptop?pair=1` trên laptop để hiện QR. Điện thoại quét QR và hiện mã 4 số. Nhập mã trên laptop rồi bật mic trên điện thoại.
+
+Trang laptop chỉ mở được trên chính laptop. Điện thoại vào trang mic qua HTTPS trên mạng Wi-Fi. Nếu điện thoại không vào được, kiểm tra Windows Firewall có cho thiết bị trong mạng nội bộ truy cập TCP 8443 và Wi-Fi có cách ly thiết bị hay không.
+
 ## Chạy HTTPS với tên miền công khai
 
 Trên máy chủ có Docker Compose, trỏ DNS của tên miền vào máy chủ và mở cổng TCP 80, 443. Sao chép `.env.example` thành `.env`, sửa `COCOMIC_DOMAIN` thành tên miền của máy chủ rồi chạy ở thư mục gốc.

@@ -11,6 +11,7 @@ const assets = new Map([
   ['/mic.css', ['mic.css', 'text/css; charset=utf-8']],
   ['/laptop', ['laptop.html', 'text/html; charset=utf-8']],
   ['/laptop.js', ['laptop.js', 'text/javascript; charset=utf-8']],
+  ['/voice-output.js', ['voice-output.js', 'text/javascript; charset=utf-8']],
   ['/qrcode.mjs', ['../signaling-server/node_modules/qrcode-generator/dist/qrcode.mjs', 'text/javascript; charset=utf-8']],
   ['/latency', ['latency.html', 'text/html; charset=utf-8']],
   ['/latency.css', ['latency.css', 'text/css; charset=utf-8']],
@@ -20,7 +21,7 @@ const assets = new Map([
 ]);
 const token = () => randomBytes(12).toString('base64url');
 
-export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000, reconnectMs = 25_000 } = {}) {
+export function createSignalingServer({ publicOrigin, tls, laptopPort, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000, reconnectMs = 25_000 } = {}) {
   const rooms = new Map();
   const handle = async (request, response) => {
     const path = request.url.split('?')[0];
@@ -43,6 +44,7 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
     }
   };
   const server = tls ? createHttpsServer(tls, handle) : createServer(handle);
+  const laptopServer = laptopPort ? createServer(handle) : null;
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 32 * 1024 });
   const send = (ws, message) => {
     if (ws?.readyState !== WebSocket.OPEN) return;
@@ -66,17 +68,19 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
     room.mics.clear();
   };
 
-  server.on('upgrade', (request, socket, head) => {
+  function upgrade(request, socket, head, laptop = false) {
     const origin = request.headers.origin;
-    const expected = publicOrigin ?? `${tls ? 'https' : 'http'}://${request.headers.host}`;
+    const expected = laptop ? `http://127.0.0.1:${laptopPort}` : publicOrigin ?? `${tls ? 'https' : 'http'}://${request.headers.host}`;
     if (request.url !== '/ws' || (origin && origin !== expected) || sockets.clients.size >= 128) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
-    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws));
-  });
+    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit('connection', ws, laptop));
+  }
+  server.on('upgrade', (request, socket, head) => upgrade(request, socket, head));
+  laptopServer?.on('upgrade', (request, socket, head) => upgrade(request, socket, head, true));
 
-  sockets.on('connection', (ws) => {
+  sockets.on('connection', (ws, laptop) => {
     let room;
     let member;
     let budget = 120;
@@ -120,7 +124,8 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
             room.pinFailures = 0;
           }
           rooms.set(room.id, room);
-          return send(ws, { type: 'room.created', room: room.id, resume: room.resume, confirmPin: room.pinRoom });
+          return send(ws, { type: 'room.created', room: room.id, resume: room.resume, confirmPin: room.pinRoom,
+            phoneOrigin: laptop && room.pinRoom ? publicOrigin : undefined });
         }
         if (msg.type === 'room.resume' || msg.type === 'mic.resume') {
           const target = rooms.get(msg.room);
@@ -218,14 +223,14 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
     }
   }, Math.max(25, Math.min(1_000, reconnectMs)));
   server.on('close', () => clearInterval(expiry));
-  return { server, close() {
+  return { server, laptopServer, async close() {
     for (const room of rooms.values()) closeRoom(room);
     for (const ws of sockets.clients) ws.terminate();
     sockets.close();
-    return new Promise((resolve) => {
-      server.close(resolve);
-      server.closeAllConnections();
-    });
+    await Promise.all([server, laptopServer].filter(Boolean).map((instance) => new Promise((resolve) => {
+      instance.close(resolve);
+      instance.closeAllConnections();
+    })));
   } };
 }
 
