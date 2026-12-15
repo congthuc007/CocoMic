@@ -58,7 +58,9 @@
       <button id="mute" disabled>Tắt tiếng mic</button>
       <button id="play" hidden>Phát giọng hát</button>
     </div>
+    <p><label for="level">Tín hiệu mic</label> <meter id="level" min="0" max="1" value="0"></meter></p>
     <p class="note">Nếu có tiếng hú, tắt tiếng mic rồi giảm âm lượng loa hoặc mức giọng trước khi thử lại.</p>
+    <audio id="voice-source" muted playsinline></audio>
   </section>
   <footer>Tác giả · Nguyễn Công Thức</footer>
 </main>
