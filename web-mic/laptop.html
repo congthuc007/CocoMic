@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CocoMic cho laptop</title>
+<link rel="stylesheet" href="/mic.css">
+<script src="/laptop.js" type="module"></script>
+<main>
+  <h1>CocoMic</h1>
+  <p>Nối điện thoại và laptop vào cùng Wi-Fi.</p>
+  <button id="start">Tạo mã 4 số</button>
+  <button id="stop" disabled>Đóng phòng</button>
+  <section id="pairing" hidden>
+    <h2>Mã ghép <output id="pin"></output></h2>
+    <p>Trên điện thoại, mở <a id="phone" href="/"></a> rồi nhập mã trên. Mã có hiệu lực trong 3 phút.</p>
+  </section>
+  <section id="request" hidden>
+    <p id="name"></p>
+    <button id="accept">Chấp nhận mic</button>
+    <button id="reject">Từ chối</button>
+  </section>
+  <p id="status" role="status" aria-live="polite"></p>
+  <p><label for="volume">Mức giọng</label> <input id="volume" type="range" min="0" max="100" value="25"></p>
+  <button id="mute" disabled>Tắt tiếng</button>
+  <button id="play" hidden>Phát giọng hát</button>
+  <p><a href="https://www.youtube.com/results?search_query=karaoke" target="_blank" rel="noopener noreferrer">Mở YouTube</a></p>
+  <audio id="voice" autoplay></audio>
+  <footer>Tác giả · Nguyễn Công Thức</footer>
+</main>
+</html>

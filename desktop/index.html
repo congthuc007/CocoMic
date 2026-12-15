@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<title>CocoMic cho Windows</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.5 'Segoe UI', sans-serif; background: #101b1d; color: #edf9f6; }
+  body { margin: 0; }
+  main { max-width: 44rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 3rem); }
+  h1 { margin: 0; font-size: 2.75rem; line-height: 1.1; }
+  h2 { margin-top: 0; font-size: 1.2rem; }
+  p { margin: .6rem 0 1rem; }
+  section { background: #17282b; border: 1px solid #345052; border-radius: 1rem; padding: 1rem; margin: 1rem 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+  button, a.button { padding: .55rem .9rem; border: 1px solid #507478; border-radius: .5rem; background: #233d41; color: inherit; font: inherit; text-decoration: none; cursor: pointer; }
+  button.primary { background: #a4e7d6; border-color: #a4e7d6; color: #17282b; font-weight: 650; }
+  button:disabled { opacity: .55; cursor: default; }
+  input[type="url"] { box-sizing: border-box; width: min(100%, 22rem); padding: .55rem .7rem; background: #101b1d; color: inherit; border: 1px solid #507478; border-radius: .5rem; font: inherit; }
+  #pin-room .controls { margin-top: .4rem; }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #a4e7d6; outline-offset: 3px; }
+  canvas, video { display: block; max-width: 100%; height: auto; margin: .75rem 0; }
+  video { width: 24rem; }
+  textarea { box-sizing: border-box; width: 100%; margin: .6rem 0; background: #101b1d; color: inherit; font: inherit; }
+  summary { cursor: pointer; }
+  footer, .note { color: #b2c9c8; }
+  [hidden] { display: none !important; }
+</style>
+<main>
+  <h1>CocoMic</h1>
+  <p class="note">Dùng điện thoại làm mic và hát qua loa laptop.</p>
+  <form id="pin-room">
+    <label for="server">Địa chỉ HTTPS của máy chủ CocoMic</label>
+    <div class="controls">
+      <input id="server" type="url" placeholder="https://mic.example.com" required>
+      <button class="primary">Ghép bằng mã 4 số</button>
+    </div>
+    <p id="server-status" role="status"></p>
+  </form>
+  <div class="controls">
+    <button id="start">Ghép bằng QR</button>
+    <button id="stop" disabled>Ngắt mic</button>
+    <a class="button" href="https://www.youtube.com/results?search_query=karaoke" target="_blank" rel="noopener noreferrer">Mở YouTube</a>
+  </div>
+  <p id="status" role="status" aria-live="polite">Chọn loa laptop trong cài đặt âm thanh Windows và nối hai máy vào cùng Wi-Fi.</p>
+  <section id="pairing" hidden>
+    <h2>1. Quét bằng điện thoại</h2>
+    <p>Mở liên kết bằng Safari hoặc Chrome, nhấn <strong>Bật mic</strong> rồi cho phép dùng micro.</p>
+    <canvas id="offer" role="img" aria-label="Mã QR để điện thoại mở trang mic"></canvas>
+    <details>
+      <summary>Hiện liên kết để gửi sang điện thoại</summary>
+      <textarea id="offer-link" aria-label="Liên kết mic" readonly rows="2"></textarea>
+    </details>
+    <h2>2. Đưa QR trả lời vào webcam laptop</h2>
+    <div class="controls">
+      <button id="scan">Bật webcam để quét</button>
+      <button id="cancel-scan" hidden>Tắt webcam</button>
+    </div>
+    <video id="camera" aria-label="Hình từ webcam laptop" autoplay playsinline muted hidden></video>
+    <details id="manual">
+      <summary>Dán mã trả lời nếu không dùng webcam</summary>
+      <p>Trên điện thoại, chọn <strong>Hiện mã để sao chép</strong> rồi gửi mã sang laptop.</p>
+      <textarea id="answer" aria-label="Mã trả lời từ điện thoại" rows="3" maxlength="1800" spellcheck="false"></textarea>
+      <button id="connect">Kết nối mic</button>
+    </details>
+  </section>
+  <section aria-label="Âm thanh">
+    <div class="controls">
+      <label for="volume">Mức giọng</label>
+      <input id="volume" type="range" min="0" max="100" value="25">
+      <output id="volume-value" for="volume">25%</output>
+      <button id="mute" disabled>Tắt tiếng mic</button>
+      <button id="play" hidden>Phát giọng hát</button>
+    </div>
+    <p class="note">Nếu có tiếng hú, tắt tiếng mic rồi giảm âm lượng loa hoặc mức giọng trước khi thử lại.</p>
+    <audio id="voice" autoplay></audio>
+  </section>
+  <footer>Tác giả · Nguyễn Công Thức</footer>
+</main>
+<!-- bundled scripts -->
+</html>

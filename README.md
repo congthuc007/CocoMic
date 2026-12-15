@@ -6,6 +6,30 @@ CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mi
 
 **Bản thử hiện tại `0.4.1`.** Tải APK từ [GitHub Releases](https://github.com/congthuc007/CocoMic/releases/latest). Xem [trang mic GitHub Pages](https://congthuc007.github.io/CocoMic/), [kiến trúc](docs/architecture.md) và [kịch bản kiểm thử](docs/testing.md).
 
+## Dùng trên laptop Windows
+
+`CocoMic.exe` mở giao diện nhận mic bằng Microsoft Edge trên Windows 10 hoặc 11. Laptop nhận một mic điện thoại và phát giọng qua đầu ra âm thanh mặc định của Windows cùng với nhạc YouTube.
+
+**Ghép bằng mã 4 số.** Chế độ này cần [máy chủ CocoMic chạy HTTPS](docs/wireless-mic.md#chạy-https-với-tên-miền-công-khai). Trong CocoMic trên laptop, nhập địa chỉ máy chủ và chọn **Ghép bằng mã 4 số → Tạo mã 4 số**. Trên điện thoại, mở cùng địa chỉ bằng Safari hoặc Chrome rồi nhập mã. Chấp nhận mic trên laptop và nhấn **Bật mic** trên điện thoại. Mã dùng một lần và hết hạn sau 3 phút.
+
+**Ghép bằng QR.** Dùng được với trang mic GitHub Pages sẵn có.
+
+1. Chọn loa tích hợp của laptop trong cài đặt âm thanh Windows. Kết nối điện thoại và laptop vào cùng Wi-Fi. Điện thoại cần Internet để mở trang mic.
+2. Mở `CocoMic.exe`, nhấn **Ghép bằng QR** và quét QR bằng điện thoại. Mở bằng Safari hoặc Chrome, nhấn **Bật mic** và cấp quyền micro.
+3. Trên laptop, nhấn **Bật webcam để quét** rồi đưa QR trả lời trên điện thoại vào khung. Có thể gửi mã dạng chữ sang laptop và dùng **Dán mã trả lời nếu không dùng webcam**.
+4. Nhấn **Mở YouTube** và mở bài karaoke. Giữ trang mic trên điện thoại mở khi hát. Chỉnh **Mức giọng** trên laptop, hoặc nhấn **Ngắt mic** khi hát xong.
+
+Để tự build trên Windows có Node.js 22 trở lên, chạy từ thư mục gốc.
+
+```powershell
+npm.cmd --prefix desktop ci
+node desktop/build.mjs
+```
+
+Tệp chạy nằm tại `desktop/build/CocoMic.exe`. Máy chạy cần Edge. Node.js chỉ dùng khi build.
+
+Bản `.exe` tự build chưa có chữ ký số. Nếu Windows chặn mở, có thể mở `desktop/build/receiver.html` bằng Edge và ghép mic theo các bước trên.
+
 ## Giao diện
 
 <p>
