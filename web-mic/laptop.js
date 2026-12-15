@@ -9,7 +9,9 @@ const request = byId('request');
 const pin = byId('pin');
 const accept = byId('accept');
 const stop = byId('stop');
-const voice = globalThis.createVoiceOutput(byId('volume'), byId('volume-value'), byId('mute'), byId('play'));
+const voice = globalThis.createVoiceOutput(
+  byId('volume'), byId('volume-value'), byId('mute'), byId('play'), byId('level'), byId('voice-source'),
+);
 const endpoint = new URL('/ws', location.href);
 endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
 let room;
@@ -168,6 +170,7 @@ if (new URLSearchParams(location.search).get('pair') === '1') startRoom();
 request.addEventListener('submit', (event) => {
   event.preventDefault();
   if (!room?.mic || request.hidden) return;
+  voice.prepare();
   accept.disabled = true;
   send(room, { type: 'mic.admit', peer: room.mic, pin: pin.value });
 });

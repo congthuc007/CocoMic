@@ -8,7 +8,9 @@
   const offerLink = element('offer-link');
   const answer = element('answer');
   const connect = element('connect');
-  const voice = globalThis.createVoiceOutput(element('volume'), element('volume-value'), element('mute'), element('play'));
+  const voice = globalThis.createVoiceOutput(
+    element('volume'), element('volume-value'), element('mute'), element('play'), element('level'), element('voice-source'),
+  );
   const maxCode = 1800;
   const maxSdp = 16384;
   const phonePage = 'https://congthuc007.github.io/CocoMic/';
@@ -147,6 +149,7 @@
     if (!current || connect.disabled || pairing.hidden) return;
     connect.disabled = true;
     try {
+      voice.prepare();
       const sdp = await decodeAnswer(code.trim(), current.id);
       if (session !== current) return;
       status.textContent = 'Đang kết nối âm thanh…';

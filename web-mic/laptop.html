@@ -22,9 +22,11 @@
   </form>
   <p id="status" role="status" aria-live="polite"></p>
   <p><label for="volume">Mức giọng</label> <input id="volume" type="range" min="0" max="250" value="100"> <output id="volume-value" for="volume">100%</output></p>
+  <p><label for="level">Tín hiệu mic</label> <meter id="level" min="0" max="1" value="0"></meter></p>
   <button id="mute" disabled>Tắt tiếng mic</button>
   <button id="play" hidden>Phát giọng hát</button>
   <p><a href="https://www.youtube.com/results?search_query=karaoke" target="_blank" rel="noopener noreferrer">Mở YouTube</a></p>
+  <audio id="voice-source" muted playsinline></audio>
   <footer>Tác giả · Nguyễn Công Thức</footer>
 </main>
 </html>
