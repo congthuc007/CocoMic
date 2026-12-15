@@ -8,10 +8,16 @@ const hint = byId('hint');
 const metrics = byId('metrics');
 const quality = byId('quality');
 const level = byId('level');
-const room = new URLSearchParams(location.hash.slice(1)).get('room');
+const params = new URLSearchParams(location.hash.slice(1));
+const laptopRoom = params.get('laptop');
+const room = laptopRoom || params.get('room');
 let session;
 
 const message = (text) => { status.textContent = text; };
+function showPin(pin) {
+  byId('pin').textContent = pin ?? '';
+  byId('confirm-code').hidden = !pin;
+}
 const send = (current, data) => {
   if (current.socket?.readyState !== WebSocket.OPEN) return false;
   current.socket.send(JSON.stringify(data));
@@ -39,6 +45,8 @@ function end(current, text) {
   session = null;
   clearTimeout(current.reconnect);
   closeMedia(current);
+  showPin();
+  form.hidden = false;
   current.socket?.close();
   microphone.disabled = true;
   leave.hidden = true;
@@ -82,11 +90,13 @@ async function onSignal(current, event) {
     case 'room.waiting':
       current.peerId = data.peer;
       current.resume = data.resume;
-      message('Chờ máy chính chấp nhận.');
+      showPin(data.pin);
+      message(data.pin ? 'Chờ nhập mã trên laptop.' : 'Chờ máy chính chấp nhận.');
       break;
     case 'mic.resumed':
       current.retries = 0;
       current.admitted = data.admitted;
+      showPin(data.pin);
       microphone.disabled = !current.admitted;
       if (current.admitted) {
         send(current, { type: 'mic.status', active: Boolean(current.stream) });
@@ -95,6 +105,7 @@ async function onSignal(current, event) {
       message(current.stream ? 'Mic đang phát.' : current.admitted ? 'Đã kết nối lại. Nhấn Bật mic để hát.' : 'Chờ máy chính chấp nhận.');
       break;
     case 'mic.admitted':
+      showPin();
       current.admitted = true;
       microphone.disabled = false;
       message('Đã vào phòng. Nhấn Bật mic để hát.');
@@ -133,7 +144,7 @@ function connect(current) {
   current.socket = socket;
   socket.addEventListener('open', () => {
     if (current.resume) send(current, { type: 'mic.resume', room, peer: current.peerId, resume: current.resume });
-    else send(current, { type: 'join', room, name: byId('name').value });
+    else send(current, { type: laptopRoom ? 'join.pin' : 'join', room, name: byId('name').value });
   });
   let signals = Promise.resolve();
   socket.addEventListener('message', (event) => {
@@ -179,15 +190,20 @@ function scheduleIceRestart(current) {
   }, 2_000 * 2 ** current.iceRetries);
 }
 
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
+function joinRoom() {
   if (session || !room) return;
   const current = { admitted: false, ice: [], retries: 0, iceRetries: 0 };
   session = current;
   join.disabled = true;
   leave.hidden = false;
+  if (laptopRoom) form.hidden = true;
   message('Đang kết nối…');
   connect(current);
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  joinRoom();
 });
 
 microphone.addEventListener('click', async () => {
@@ -289,4 +305,5 @@ if (!room || !isSecureContext || !navigator.mediaDevices?.getUserMedia || !windo
   else message('Trình duyệt này chưa hỗ trợ mic WebRTC. Hãy mở liên kết bằng Safari hoặc Chrome trên điện thoại.');
 } else {
   join.disabled = false;
+  if (laptopRoom) joinRoom();
 }
