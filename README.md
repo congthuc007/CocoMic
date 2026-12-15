@@ -12,6 +12,8 @@ CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mi
 
 **Ghép bằng QR và mã 4 số.** Nếu bản Windows có sẵn nút **Ghép QR và mã 4 số**, bấm nút đó để hiện QR. Dùng điện thoại quét QR, nhập 4 số đang hiện trên điện thoại vào laptop rồi nhấn **Ghép mic**. Trên điện thoại, nhấn **Bật mic**. Mã dùng một lần trong vòng 3 phút kể từ khi tạo QR.
 
+Để dùng mã 4 số trên cùng mạng Wi-Fi, chạy [máy chủ CocoMic trong mạng LAN](docs/wireless-mic.md#ghép-laptop-và-điện-thoại-trên-cùng-wi-fi). **Mức giọng** trên laptop mặc định 100% và có thể tăng tới 250%. Tăng dần mức giọng khi dùng loa tích hợp để tránh hú.
+
 **Ghép bằng QR.** Dùng được với trang mic GitHub Pages sẵn có.
 
 1. Chọn loa tích hợp của laptop trong cài đặt âm thanh Windows. Kết nối điện thoại và laptop vào cùng Wi-Fi. Điện thoại cần Internet để mở trang mic.

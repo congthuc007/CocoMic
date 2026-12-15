@@ -8,11 +8,7 @@
   const offerLink = element('offer-link');
   const answer = element('answer');
   const connect = element('connect');
-  const voice = element('voice');
-  const volume = element('volume');
-  const volumeValue = element('volume-value');
-  const mute = element('mute');
-  const play = element('play');
+  const voice = globalThis.createVoiceOutput(element('volume'), element('volume-value'), element('mute'), element('play'));
   const maxCode = 1800;
   const maxSdp = 16384;
   const phonePage = 'https://congthuc007.github.io/CocoMic/';
@@ -99,27 +95,13 @@
     const current = session;
     session = undefined;
     current?.peer.close();
-    voice.srcObject = null;
-    voice.muted = false;
-    updateMute();
-    mute.disabled = true;
-    play.hidden = true;
+    voice.disconnect();
     pairing.hidden = true;
     offerLink.value = answer.value = '';
     connect.disabled = false;
     start.disabled = false;
     stop.disabled = true;
     status.textContent = message;
-  }
-
-  async function playVoice() {
-    const current = session;
-    try {
-      await voice.play();
-      if (session === current) play.hidden = true;
-    } catch {
-      if (session === current && voice.srcObject) play.hidden = false;
-    }
   }
 
   start.addEventListener('click', async () => {
@@ -132,11 +114,9 @@
       current = { peer, id: base64Url(crypto.getRandomValues(new Uint8Array(12))) };
       session = current;
       peer.addTransceiver('audio', { direction: 'recvonly' });
-      peer.addEventListener('track', ({ track }) => {
+      peer.addEventListener('track', (event) => {
         if (session !== current) return;
-        voice.srcObject = new MediaStream([track]);
-        mute.disabled = false;
-        void playVoice();
+        voice.connect(event);
       });
       peer.addEventListener('connectionstatechange', () => {
         if (session !== current) return;
@@ -182,22 +162,6 @@
   }
 
 
-  function updateVolume() {
-    voice.volume = Number(volume.value) / 100;
-    volumeValue.value = `${volume.value}%`;
-  }
-
-  function updateMute() {
-    mute.textContent = voice.muted ? 'Bỏ tắt tiếng mic' : 'Tắt tiếng mic';
-  }
-
-  updateVolume();
-  volume.addEventListener('input', updateVolume);
-  mute.addEventListener('click', () => {
-    voice.muted = !voice.muted;
-    updateMute();
-  });
-  play.addEventListener('click', playVoice);
   connect.addEventListener('click', () => applyAnswer(answer.value));
   stop.addEventListener('click', () => end('Đã ngắt mic. Tạo QR mới để hát tiếp.'));
   window.addEventListener('pagehide', () => end('Đã ngắt mic.'));
