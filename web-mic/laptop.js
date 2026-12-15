@@ -1,8 +1,12 @@
+import qrcode from '/qrcode.mjs';
+
 const byId = (id) => document.getElementById(id);
 const status = byId('status');
 const start = byId('start');
 const pairing = byId('pairing');
 const request = byId('request');
+const pin = byId('pin');
+const accept = byId('accept');
 const stop = byId('stop');
 const voice = byId('voice');
 const mute = byId('mute');
@@ -10,8 +14,28 @@ const volume = byId('volume');
 const play = byId('play');
 const endpoint = new URL('/ws', location.href);
 endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-byId('phone').textContent = location.host;
 let room;
+
+function renderQr(roomId) {
+  const url = new URL('/', location.href);
+  url.hash = new URLSearchParams({ laptop: roomId });
+  const qr = qrcode(0, 'L');
+  qr.addData(url.href);
+  qr.make();
+  const canvas = byId('qr');
+  const size = qr.getModuleCount();
+  const cell = 7;
+  canvas.width = canvas.height = (size + 8) * cell;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = '#000';
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (qr.isDark(y, x)) context.fillRect((x + 4) * cell, (y + 4) * cell, cell, cell);
+    }
+  }
+}
 
 function send(current, signal) {
   if (current.socket.readyState === WebSocket.OPEN) current.socket.send(JSON.stringify(signal));
@@ -27,6 +51,8 @@ function clearMic(current) {
   mute.disabled = true;
   play.hidden = true;
   request.hidden = true;
+  pin.value = '';
+  accept.disabled = false;
 }
 
 function end(current, message) {
@@ -78,18 +104,27 @@ async function onSignal(current, data) {
   if (room !== current) return;
   switch (data.type) {
     case 'room.created':
-      if (!/^\d{4}$/.test(data.pin ?? '')) return end(current, 'Máy chủ cần cập nhật để hỗ trợ mã 4 số.');
-      byId('pin').textContent = data.pin;
+      if (!data.confirmPin) return end(current, 'Máy chủ cần cập nhật để hỗ trợ mã 4 số.');
+      renderQr(data.room);
       pairing.hidden = false;
-      status.textContent = 'Chờ điện thoại nhập mã.';
+      status.textContent = 'Chờ điện thoại quét QR.';
       current.expiry = setTimeout(() => {
         if (!current.admitted) end(current, 'Mã đã hết hạn. Tạo mã mới để ghép mic.');
       }, 180_000);
       break;
     case 'mic.pending':
       current.mic = data.peer;
-      byId('name').textContent = `${data.name} muốn dùng mic.`;
       request.hidden = false;
+      pin.focus();
+      status.textContent = 'Nhập mã đang hiện trên điện thoại.';
+      break;
+    case 'mic.confirmed':
+      if (data.peer !== current.mic) break;
+      current.admitted = true;
+      clearTimeout(current.expiry);
+      request.hidden = pairing.hidden = true;
+      pin.value = '';
+      status.textContent = 'Trên điện thoại, nhấn Bật mic.';
       break;
     case 'rtc.offer': {
       if (data.peer !== current.mic) break;
@@ -113,11 +148,17 @@ async function onSignal(current, data) {
       if (current.admitted) end(current, 'Điện thoại đã rời phòng. Tạo mã mới để ghép lại.');
       else {
         clearMic(current);
-        status.textContent = 'Chờ điện thoại nhập mã.';
+        status.textContent = 'Chờ điện thoại quét QR.';
       }
       break;
     case 'room.closed': end(current, 'Phòng đã đóng.'); break;
-    case 'error': end(current, 'Không tạo hoặc duy trì được phòng. Thử tạo mã mới.'); break;
+    case 'error':
+      if (data.code === 'pin_wrong') {
+        status.textContent = 'Sai mã. Kiểm tra 4 số trên điện thoại rồi nhập lại.';
+        accept.disabled = false;
+        pin.select();
+      } else end(current, 'Không tạo hoặc duy trì được phòng. Thử tạo QR mới.');
+      break;
   }
 }
 
@@ -138,18 +179,11 @@ start.addEventListener('click', () => {
   });
 });
 
-byId('accept').addEventListener('click', () => {
+request.addEventListener('submit', (event) => {
+  event.preventDefault();
   if (!room?.mic || request.hidden) return;
-  send(room, { type: 'mic.admit', peer: room.mic });
-  room.admitted = true;
-  clearTimeout(room.expiry);
-  request.hidden = pairing.hidden = true;
-  status.textContent = 'Trên điện thoại, nhấn Bật mic.';
-});
-byId('reject').addEventListener('click', () => {
-  if (!room?.mic || request.hidden) return;
-  send(room, { type: 'mic.kick', peer: room.mic });
-  request.hidden = true;
+  accept.disabled = true;
+  send(room, { type: 'mic.admit', peer: room.mic, pin: pin.value });
 });
 stop.addEventListener('click', () => { if (room) end(room, 'Đã đóng phòng.'); });
 window.addEventListener('pagehide', () => { if (room) end(room, 'Đã đóng phòng.'); });

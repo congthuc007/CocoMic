@@ -59,22 +59,28 @@ test('laptop PIN requires host admission and is consumed after acceptance', { ti
   const mic = await connect();
   const other = await connect();
   host.send({ type: 'create.pin' });
-  const { room, pin } = await host.next('room.created');
-  assert.match(pin, /^\d{4}$/);
+  const created = await host.next('room.created');
+  const { room } = created;
+  assert.equal(created.confirmPin, true);
+  assert.equal(created.pin, undefined);
 
   other.send({ type: 'join', room, name: 'Other' });
   assert.equal((await other.next('error')).code, 'room_missing');
-  other.send({ type: 'join.pin', pin: pin === '0000' ? '0001' : '0000', name: 'Other' });
-  assert.equal((await other.next('error')).code, 'pin_missing');
-  mic.send({ type: 'join.pin', pin, name: 'Phone' });
-  assert.equal((await mic.next('room.waiting')).room, room);
-  const { peer } = await host.next('mic.pending');
+  mic.send({ type: 'join.pin', room, name: 'Phone' });
+  const { pin } = await mic.next('room.waiting');
+  assert.match(pin, /^\d{4}$/);
+  const pending = await host.next('mic.pending');
+  const { peer } = pending;
+  assert.equal(pending.pin, undefined);
   mic.send({ type: 'rtc.offer', sdp: 'before admission' });
   assert.equal((await mic.next('error')).code, 'awaiting_admission');
-  host.send({ type: 'mic.admit', peer });
+  host.send({ type: 'mic.admit', peer, pin: pin === '0000' ? '0001' : '0000' });
+  assert.equal((await host.next('error')).code, 'pin_wrong');
+  host.send({ type: 'mic.admit', peer, pin });
   await mic.next('mic.admitted');
-  other.send({ type: 'join.pin', pin, name: 'Other' });
-  assert.equal((await other.next('error')).code, 'pin_missing');
+  await host.next('mic.confirmed');
+  other.send({ type: 'join.pin', room, name: 'Other' });
+  assert.equal((await other.next('error')).code, 'room_missing');
 });
 
 test('a room closes when its host does not resume before the grace period', { timeout: 5_000 }, async (t) => {

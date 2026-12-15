@@ -5,16 +5,14 @@ import { join } from 'node:path';
 
 const directory = fileURLToPath(new URL('.', import.meta.url));
 const read = (path) => readFile(join(directory, path), 'utf8');
-const [template, generator, scanner, receiver, generatorLicense, scannerLicense] = await Promise.all([
+const [template, generator, receiver, generatorLicense] = await Promise.all([
   read('index.html'),
   read('node_modules/qrcode-generator/dist/qrcode.js'),
-  read('node_modules/jsqr/dist/jsQR.js'),
   read('receiver.js'),
   read('../web-mic/qr/THIRD-PARTY-NOTICES.txt'),
-  read('node_modules/jsqr/LICENSE'),
 ]);
-const scripts = [generator, scanner, receiver].map((source) => `<script>\n${source}\n</script>`);
-const notices = `<!--\nqrcode-generator\n${generatorLicense}\njsQR\n${scannerLicense}\n-->`;
+const scripts = [generator, receiver].map((source) => `<script>\n${source}\n</script>`);
+const notices = `<!--\n${generatorLicense}\n-->`;
 const html = template.replace('<!-- bundled scripts -->', () => [...scripts, notices].join('\n'));
 
 const build = join(directory, 'build');

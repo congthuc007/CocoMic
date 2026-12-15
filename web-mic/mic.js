@@ -8,11 +8,16 @@ const hint = byId('hint');
 const metrics = byId('metrics');
 const quality = byId('quality');
 const level = byId('level');
-const room = new URLSearchParams(location.hash.slice(1)).get('room');
-const pin = byId('pin');
+const params = new URLSearchParams(location.hash.slice(1));
+const laptopRoom = params.get('laptop');
+const room = laptopRoom || params.get('room');
 let session;
 
 const message = (text) => { status.textContent = text; };
+function showPin(pin) {
+  byId('pin').textContent = pin ?? '';
+  byId('confirm-code').hidden = !pin;
+}
 const send = (current, data) => {
   if (current.socket?.readyState !== WebSocket.OPEN) return false;
   current.socket.send(JSON.stringify(data));
@@ -40,6 +45,8 @@ function end(current, text) {
   session = null;
   clearTimeout(current.reconnect);
   closeMedia(current);
+  showPin();
+  form.hidden = false;
   current.socket?.close();
   microphone.disabled = true;
   leave.hidden = true;
@@ -81,14 +88,15 @@ async function onSignal(current, event) {
   const data = JSON.parse(event.data);
   switch (data.type) {
     case 'room.waiting':
-      current.room = data.room ?? current.room;
       current.peerId = data.peer;
       current.resume = data.resume;
-      message('Chờ máy chính chấp nhận.');
+      showPin(data.pin);
+      message(data.pin ? 'Chờ nhập mã trên laptop.' : 'Chờ máy chính chấp nhận.');
       break;
     case 'mic.resumed':
       current.retries = 0;
       current.admitted = data.admitted;
+      showPin(data.pin);
       microphone.disabled = !current.admitted;
       if (current.admitted) {
         send(current, { type: 'mic.status', active: Boolean(current.stream) });
@@ -97,6 +105,7 @@ async function onSignal(current, event) {
       message(current.stream ? 'Mic đang phát.' : current.admitted ? 'Đã kết nối lại. Nhấn Bật mic để hát.' : 'Chờ máy chính chấp nhận.');
       break;
     case 'mic.admitted':
+      showPin();
       current.admitted = true;
       microphone.disabled = false;
       message('Đã vào phòng. Nhấn Bật mic để hát.');
@@ -123,8 +132,6 @@ async function onSignal(current, event) {
       }
       end(current, {
       room_missing: 'Không tìm thấy phòng. Quét lại mã QR của máy chính.',
-      pin_missing: 'Mã không đúng hoặc đã hết hạn. Kiểm tra mã đang hiện trên laptop.',
-      pin_limited: 'Bạn đã thử nhiều lần. Chờ một lát rồi nhập lại.',
       room_full: 'Phòng đã đủ mic.', capacity: 'Máy chủ đang bận.', host_offline: 'Máy chính đang kết nối lại.',
       }[data.code] ?? 'Không kết nối được phòng.'); break;
   }
@@ -136,9 +143,8 @@ function connect(current) {
   const socket = new WebSocket(endpoint);
   current.socket = socket;
   socket.addEventListener('open', () => {
-    if (current.resume) send(current, { type: 'mic.resume', room: current.room, peer: current.peerId, resume: current.resume });
-    else if (current.pin) send(current, { type: 'join.pin', pin: current.pin, name: byId('name').value });
-    else send(current, { type: 'join', room: current.room, name: byId('name').value });
+    if (current.resume) send(current, { type: 'mic.resume', room, peer: current.peerId, resume: current.resume });
+    else send(current, { type: laptopRoom ? 'join.pin' : 'join', room, name: byId('name').value });
   });
   let signals = Promise.resolve();
   socket.addEventListener('message', (event) => {
@@ -184,15 +190,20 @@ function scheduleIceRestart(current) {
   }, 2_000 * 2 ** current.iceRetries);
 }
 
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
-  if (session || (!room && !/^\d{4}$/.test(pin.value))) return;
-  const current = { room, pin: room ? null : pin.value, admitted: false, ice: [], retries: 0, iceRetries: 0 };
+function joinRoom() {
+  if (session || !room) return;
+  const current = { admitted: false, ice: [], retries: 0, iceRetries: 0 };
   session = current;
   join.disabled = true;
   leave.hidden = false;
+  if (laptopRoom) form.hidden = true;
   message('Đang kết nối…');
   connect(current);
+}
+
+form.addEventListener('submit', (event) => {
+  event.preventDefault();
+  joinRoom();
 });
 
 microphone.addEventListener('click', async () => {
@@ -288,13 +299,11 @@ function leaveRoom() {
 leave.addEventListener('click', leaveRoom);
 window.addEventListener('pagehide', leaveRoom);
 document.addEventListener('visibilitychange', () => { if (session) void wake(session); });
-if (!room) {
-  byId('pin-field').hidden = false;
-  pin.required = true;
-}
-if (!isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
-  if (!isSecureContext) message('Mở liên kết HTTPS để dùng mic.');
+if (!room || !isSecureContext || !navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+  if (!room) message('Quét mã QR trên máy chính để vào phòng.');
+  else if (!isSecureContext) message('Mở liên kết HTTPS để dùng mic.');
   else message('Trình duyệt này chưa hỗ trợ mic WebRTC. Hãy mở liên kết bằng Safari hoặc Chrome trên điện thoại.');
 } else {
   join.disabled = false;
+  if (laptopRoom) joinRoom();
 }

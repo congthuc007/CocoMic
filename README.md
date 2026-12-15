@@ -10,13 +10,13 @@ CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mi
 
 `CocoMic.exe` mở giao diện nhận mic bằng Microsoft Edge trên Windows 10 hoặc 11. Laptop nhận một mic điện thoại và phát giọng qua đầu ra âm thanh mặc định của Windows cùng với nhạc YouTube.
 
-**Ghép bằng mã 4 số.** Chế độ này cần [máy chủ CocoMic chạy HTTPS](docs/wireless-mic.md#chạy-https-với-tên-miền-công-khai). Trong CocoMic trên laptop, nhập địa chỉ máy chủ và chọn **Ghép bằng mã 4 số → Tạo mã 4 số**. Trên điện thoại, mở cùng địa chỉ bằng Safari hoặc Chrome rồi nhập mã. Chấp nhận mic trên laptop và nhấn **Bật mic** trên điện thoại. Mã dùng một lần và hết hạn sau 3 phút.
+**Ghép bằng QR và mã 4 số.** Chế độ này cần [máy chủ CocoMic chạy HTTPS](docs/wireless-mic.md#chạy-https-với-tên-miền-công-khai). Trong CocoMic trên laptop, nhập địa chỉ máy chủ và chọn **Ghép QR và mã 4 số → Tạo QR ghép mic**. Dùng điện thoại quét QR trên laptop. Nhập 4 số đang hiện trên điện thoại vào laptop rồi nhấn **Ghép mic**. Trên điện thoại, nhấn **Bật mic**. Mã dùng một lần trong vòng 3 phút kể từ khi tạo QR.
 
 **Ghép bằng QR.** Dùng được với trang mic GitHub Pages sẵn có.
 
 1. Chọn loa tích hợp của laptop trong cài đặt âm thanh Windows. Kết nối điện thoại và laptop vào cùng Wi-Fi. Điện thoại cần Internet để mở trang mic.
-2. Mở `CocoMic.exe`, nhấn **Ghép bằng QR** và quét QR bằng điện thoại. Mở bằng Safari hoặc Chrome, nhấn **Bật mic** và cấp quyền micro.
-3. Trên laptop, nhấn **Bật webcam để quét** rồi đưa QR trả lời trên điện thoại vào khung. Có thể gửi mã dạng chữ sang laptop và dùng **Dán mã trả lời nếu không dùng webcam**.
+2. Mở `CocoMic.exe`, nhấn **Ghép bằng QR và mã chữ** và quét QR bằng điện thoại. Mở bằng Safari hoặc Chrome, nhấn **Bật mic** và cấp quyền micro.
+3. Trên điện thoại, chọn **Hiện mã để sao chép**, gửi mã sang laptop rồi dán mã vào CocoMic.
 4. Nhấn **Mở YouTube** và mở bài karaoke. Giữ trang mic trên điện thoại mở khi hát. Chỉnh **Mức giọng** trên laptop, hoặc nhấn **Ngắt mic** khi hát xong.
 
 Để tự build trên Windows có Node.js 22 trở lên, chạy từ thư mục gốc.

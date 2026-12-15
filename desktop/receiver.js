@@ -8,9 +8,6 @@
   const offerLink = element('offer-link');
   const answer = element('answer');
   const connect = element('connect');
-  const scan = element('scan');
-  const cancelScan = element('cancel-scan');
-  const camera = element('camera');
   const voice = element('voice');
   const volume = element('volume');
   const volumeValue = element('volume-value');
@@ -20,7 +17,6 @@
   const maxSdp = 16384;
   const phonePage = 'https://congthuc007.github.io/CocoMic/';
   let session;
-  let scanner;
 
   const server = element('server');
   try { server.value = localStorage.getItem('cocomic-server') ?? ''; } catch { /* File storage may be unavailable. */ }
@@ -117,7 +113,6 @@
     const current = session;
     session = undefined;
     current?.peer.close();
-    stopScanner();
     voice.srcObject = null;
     voice.muted = false;
     updateMute();
@@ -185,7 +180,6 @@
     const current = session;
     if (!current || connect.disabled || pairing.hidden) return;
     connect.disabled = true;
-    stopScanner();
     try {
       const sdp = await decodeAnswer(code.trim(), current.id);
       if (session !== current) return;
@@ -201,60 +195,6 @@
     }
   }
 
-  function stopScanner() {
-    const current = scanner;
-    scanner = undefined;
-    clearTimeout(current?.timer);
-    current?.stream?.getTracks().forEach((track) => track.stop());
-    camera.srcObject = null;
-    camera.hidden = true;
-    scan.disabled = false;
-    cancelScan.hidden = true;
-  }
-
-  scan.addEventListener('click', async () => {
-    if (!session || scanner || connect.disabled) return;
-    const current = {};
-    scanner = current;
-    scan.disabled = true;
-    cancelScan.hidden = false;
-    status.textContent = 'Đang mở webcam…';
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } } });
-      if (scanner !== current) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      current.stream = stream;
-      camera.srcObject = stream;
-      camera.hidden = false;
-      await camera.play();
-      if (scanner !== current) return;
-      status.textContent = 'Đưa QR trả lời trên điện thoại vào khung webcam.';
-      const frame = document.createElement('canvas');
-      frame.width = camera.videoWidth;
-      frame.height = camera.videoHeight;
-      const context = frame.getContext('2d', { willReadFrequently: true });
-      function readFrame() {
-        if (camera.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-          context.drawImage(camera, 0, 0, frame.width, frame.height);
-          const image = context.getImageData(0, 0, frame.width, frame.height);
-          const result = jsQR(image.data, frame.width, frame.height, { inversionAttempts: 'dontInvert' });
-          if (result?.data.startsWith(`CMA1.${session.id}.`)) {
-            void applyAnswer(result.data);
-            return;
-          }
-        }
-        current.timer = setTimeout(readFrame, 180);
-      }
-      readFrame();
-    } catch {
-      if (scanner !== current) return;
-      stopScanner();
-      element('manual').open = true;
-      status.textContent = 'Không mở được webcam. Kiểm tra quyền camera hoặc dán mã trả lời.';
-    }
-  });
 
   function updateVolume() {
     voice.volume = Number(volume.value) / 100;
@@ -273,10 +213,6 @@
   });
   play.addEventListener('click', playVoice);
   connect.addEventListener('click', () => applyAnswer(answer.value));
-  cancelScan.addEventListener('click', () => {
-    stopScanner();
-    status.textContent = 'Chờ ghép mic từ điện thoại.';
-  });
   stop.addEventListener('click', () => end('Đã ngắt mic. Tạo QR mới để hát tiếp.'));
   window.addEventListener('pagehide', () => end('Đã ngắt mic.'));
 })();

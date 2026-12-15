@@ -11,6 +11,7 @@ const assets = new Map([
   ['/mic.css', ['mic.css', 'text/css; charset=utf-8']],
   ['/laptop', ['laptop.html', 'text/html; charset=utf-8']],
   ['/laptop.js', ['laptop.js', 'text/javascript; charset=utf-8']],
+  ['/qrcode.mjs', ['../signaling-server/node_modules/qrcode-generator/dist/qrcode.mjs', 'text/javascript; charset=utf-8']],
   ['/latency', ['latency.html', 'text/html; charset=utf-8']],
   ['/latency.css', ['latency.css', 'text/css; charset=utf-8']],
   ['/latency.mjs', ['latency.mjs', 'text/javascript; charset=utf-8']],
@@ -21,13 +22,6 @@ const token = () => randomBytes(12).toString('base64url');
 
 export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLifetimeMs = 4 * 60 * 60_000, reconnectMs = 25_000 } = {}) {
   const rooms = new Map();
-  const pins = new Map();
-  let pinWindowEnds = 0;
-  let pinAttempts = 0;
-  function releasePin(room) {
-    if (room.pin) pins.delete(room.pin);
-    room.pin = null;
-  }
   const handle = async (request, response) => {
     const path = request.url.split('?')[0];
     const localAnalysis = path === '/latency';
@@ -62,7 +56,6 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
     send(room.host, { type: 'mic.left', peer: mic.id });
   };
   const closeRoom = (room) => {
-    releasePin(room);
     rooms.delete(room.id);
     send(room.host, { type: 'room.closed' });
     room.host?.close(1000, 'room ended');
@@ -89,7 +82,6 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
     let budget = 120;
     let windowEnds = Date.now() + 10_000;
     let alive = true;
-    let pinFailures = 0;
     ws.on('error', () => ws.terminate());
     ws.on('pong', () => { alive = true; });
     const handshake = setTimeout(() => { if (!room) ws.close(1008, 'handshake expired'); }, 12_000);
@@ -123,13 +115,12 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
           if (rooms.size >= 24) return fail(ws, 'capacity');
           room = { id: token(), resume: token(), host: ws, mics: new Map(), expires: now + roomLifetimeMs };
           if (msg.type === 'create.pin') {
-            do { room.pin = String(randomInt(10_000)).padStart(4, '0'); } while (pins.has(room.pin));
             room.pinExpires = now + 3 * 60_000;
             room.pinRoom = true;
-            pins.set(room.pin, room);
+            room.pinFailures = 0;
           }
           rooms.set(room.id, room);
-          return send(ws, { type: 'room.created', room: room.id, resume: room.resume, pin: room.pin });
+          return send(ws, { type: 'room.created', room: room.id, resume: room.resume, confirmPin: room.pinRoom });
         }
         if (msg.type === 'room.resume' || msg.type === 'mic.resume') {
           const target = rooms.get(msg.room);
@@ -149,33 +140,22 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
           room = target;
           member.ws = ws;
           previous?.close(1000, 'replaced');
-          return send(ws, { type: 'mic.resumed', admitted: member.admitted });
+          return send(ws, { type: 'mic.resumed', admitted: member.admitted, pin: member.pin });
         }
         const usePin = msg.type === 'join.pin';
-        if ((!usePin && (msg.type !== 'join' || typeof msg.room !== 'string')) || typeof msg.name !== 'string') {
+        if ((!usePin && msg.type !== 'join') || typeof msg.room !== 'string' || typeof msg.name !== 'string') {
           return fail(ws, 'bad_message');
         }
-        let target;
-        if (usePin) {
-          if (typeof msg.pin !== 'string' || !/^\d{4}$/.test(msg.pin)) return fail(ws, 'bad_message');
-          if (now >= pinWindowEnds) { pinWindowEnds = now + 10_000; pinAttempts = 0; }
-          if (++pinAttempts > 80 || pinFailures >= 3) return fail(ws, 'pin_limited');
-          target = pins.get(msg.pin);
-          if (!target || target.pinExpires <= now || !target.host) {
-            pinFailures++;
-            return fail(ws, 'pin_missing');
-          }
-        } else {
-          target = rooms.get(msg.room);
-          if (target?.pinRoom) return fail(ws, 'room_missing');
-        }
+        const target = rooms.get(msg.room);
         if (!target || target.expires <= now || (!target.host && target.reconnectUntil <= now)) return fail(ws, 'room_missing');
+        if (usePin !== Boolean(target.pinRoom) || (usePin && target.pinExpires <= now)) return fail(ws, 'room_missing');
         if (!target.host) return fail(ws, 'host_offline');
         if (target.mics.size >= (target.pinRoom ? 1 : maxMics)) return fail(ws, 'room_full');
         member = { id: token(), resume: token(), ws, name: msg.name.trim().slice(0, 24) || 'Mic', admitted: false, active: false };
+        if (usePin) member.pin = String(randomInt(10_000)).padStart(4, '0');
         room = target;
         room.mics.set(member.id, member);
-        send(ws, { type: 'room.waiting', peer: member.id, resume: member.resume, room: usePin ? room.id : undefined });
+        send(ws, { type: 'room.waiting', peer: member.id, resume: member.resume, pin: member.pin });
         return send(room.host, { type: 'mic.pending', peer: member.id, name: member.name });
       }
 
@@ -190,9 +170,19 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
       if (!peer) return fail(ws, 'peer_missing');
       if (!member && msg.type === 'mic.admit') {
         if (peer.admitted) return;
+        if (room.pinRoom) {
+          if (room.pinExpires <= now) return closeRoom(room);
+          if (typeof msg.pin !== 'string' || msg.pin !== peer.pin) {
+            if (++room.pinFailures >= 5) return closeRoom(room);
+            return fail(ws, 'pin_wrong');
+          }
+          peer.pin = undefined;
+          room.pinExpires = 0;
+        }
         peer.admitted = true;
-        releasePin(room);
-        return send(peer.ws, { type: 'mic.admitted' });
+        send(peer.ws, { type: 'mic.admitted' });
+        if (room.pinRoom) send(ws, { type: 'mic.confirmed', peer: peer.id });
+        return;
       }
       if (!member && msg.type === 'mic.kick') {
         send(peer.ws, { type: 'mic.removed' });
@@ -220,7 +210,6 @@ export function createSignalingServer({ publicOrigin, tls, maxMics = 4, roomLife
   const expiry = setInterval(() => {
     const now = Date.now();
     for (const room of rooms.values()) {
-      if (room.pin && room.pinExpires <= now) releasePin(room);
       if (room.expires <= now || (!room.host && room.reconnectUntil <= now)) {
         closeRoom(room);
         continue;

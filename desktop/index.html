@@ -20,8 +20,7 @@
   input[type="url"] { box-sizing: border-box; width: min(100%, 22rem); padding: .55rem .7rem; background: #101b1d; color: inherit; border: 1px solid #507478; border-radius: .5rem; font: inherit; }
   #pin-room .controls { margin-top: .4rem; }
   button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #a4e7d6; outline-offset: 3px; }
-  canvas, video { display: block; max-width: 100%; height: auto; margin: .75rem 0; }
-  video { width: 24rem; }
+  canvas { display: block; max-width: 100%; height: auto; margin: .75rem 0; }
   textarea { box-sizing: border-box; width: 100%; margin: .6rem 0; background: #101b1d; color: inherit; font: inherit; }
   summary { cursor: pointer; }
   footer, .note { color: #b2c9c8; }
@@ -34,12 +33,12 @@
     <label for="server">Địa chỉ HTTPS của máy chủ CocoMic</label>
     <div class="controls">
       <input id="server" type="url" placeholder="https://mic.example.com" required>
-      <button class="primary">Ghép bằng mã 4 số</button>
+      <button class="primary">Ghép QR và mã 4 số</button>
     </div>
     <p id="server-status" role="status"></p>
   </form>
   <div class="controls">
-    <button id="start">Ghép bằng QR</button>
+    <button id="start">Ghép bằng QR và mã chữ</button>
     <button id="stop" disabled>Ngắt mic</button>
     <a class="button" href="https://www.youtube.com/results?search_query=karaoke" target="_blank" rel="noopener noreferrer">Mở YouTube</a>
   </div>
@@ -52,14 +51,9 @@
       <summary>Hiện liên kết để gửi sang điện thoại</summary>
       <textarea id="offer-link" aria-label="Liên kết mic" readonly rows="2"></textarea>
     </details>
-    <h2>2. Đưa QR trả lời vào webcam laptop</h2>
-    <div class="controls">
-      <button id="scan">Bật webcam để quét</button>
-      <button id="cancel-scan" hidden>Tắt webcam</button>
-    </div>
-    <video id="camera" aria-label="Hình từ webcam laptop" autoplay playsinline muted hidden></video>
-    <details id="manual">
-      <summary>Dán mã trả lời nếu không dùng webcam</summary>
+    <h2>2. Dán mã trả lời vào laptop</h2>
+    <details open>
+      <summary>Mã trả lời</summary>
       <p>Trên điện thoại, chọn <strong>Hiện mã để sao chép</strong> rồi gửi mã sang laptop.</p>
       <textarea id="answer" aria-label="Mã trả lời từ điện thoại" rows="3" maxlength="1800" spellcheck="false"></textarea>
       <button id="connect">Kết nối mic</button>
