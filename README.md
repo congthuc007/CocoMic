@@ -10,7 +10,7 @@ CocoMic biến điện thoại Android thành máy karaoke. Máy chính dùng mi
 
 `CocoMic.exe` mở giao diện nhận mic bằng Microsoft Edge trên Windows 10 hoặc 11. Laptop nhận một mic điện thoại và phát giọng qua đầu ra âm thanh mặc định của Windows cùng với nhạc YouTube.
 
-**Ghép bằng QR và mã 4 số.** Chế độ này cần [máy chủ CocoMic chạy HTTPS](docs/wireless-mic.md#chạy-https-với-tên-miền-công-khai). Trong CocoMic trên laptop, nhập địa chỉ máy chủ và chọn **Ghép QR và mã 4 số → Tạo QR ghép mic**. Dùng điện thoại quét QR trên laptop. Nhập 4 số đang hiện trên điện thoại vào laptop rồi nhấn **Ghép mic**. Trên điện thoại, nhấn **Bật mic**. Mã dùng một lần trong vòng 3 phút kể từ khi tạo QR.
+**Ghép bằng QR và mã 4 số.** Nếu bản Windows có sẵn nút **Ghép QR và mã 4 số**, bấm nút đó để hiện QR. Dùng điện thoại quét QR, nhập 4 số đang hiện trên điện thoại vào laptop rồi nhấn **Ghép mic**. Trên điện thoại, nhấn **Bật mic**. Mã dùng một lần trong vòng 3 phút kể từ khi tạo QR.
 
 **Ghép bằng QR.** Dùng được với trang mic GitHub Pages sẵn có.
 
@@ -27,6 +27,8 @@ node desktop/build.mjs
 ```
 
 Tệp chạy nằm tại `desktop/build/CocoMic.exe`. Máy chạy cần Edge. Node.js chỉ dùng khi build.
+
+Để bật nút ghép bằng mã 4 số, triển khai [máy chủ CocoMic chạy HTTPS](docs/wireless-mic.md#chạy-https-với-tên-miền-công-khai) và đặt `COCOMIC_DOMAIN` thành tên miền máy chủ trước khi build. Nếu đã có `.env` của máy chủ, chạy `node --env-file .env desktop/build.mjs` để dùng tên miền đó. Bản build đã gắn sẵn địa chỉ cho người hát.
 
 Bản `.exe` tự build chưa có chữ ký số. Nếu Windows chặn mở, có thể mở `desktop/build/receiver.html` bằng Edge và ghép mic theo các bước trên.
 
